@@ -68,9 +68,9 @@ async def a_full_visit(
     o = await accepted(rest, diner, staff)
     await ask_to_cancel(diner, o)
     await waiting(staff)
-    rest.sql("UPDATE approvals SET reason = :m", m=MARK)
+    await rest.change("UPDATE approvals SET reason = :m", m=MARK)
     await diner.post("/api/diner/chat/person")
-    rest.sql("UPDATE tickets SET message = :m", m=MARK)
+    await rest.change("UPDATE tickets SET message = :m", m=MARK)
 
 
 async def test_X_PRV_01_a_guest_deletes_everything_from_their_phone(

@@ -132,7 +132,7 @@ async def test_X_APR_03_nobody_answers_in_time(rest: Restaurant, settings: Setti
     diner, staff = await rest.diner(), await rest.staff()
     await ask_to_cancel(diner, await accepted(rest, diner, staff))
     asked = await waiting(staff)
-    rest.sql("UPDATE approvals SET expires_at = now() - interval '1 second'")
+    await rest.change("UPDATE approvals SET expires_at = now() - interval '1 second'")
     late = await answer(staff, asked, True)
     assert (late.status_code, late.json()["code"]) == (409, "already_decided")
     assert late.json()["now"] == "expired", "late is late, even before the worker has looked"
@@ -264,7 +264,7 @@ async def test_X_APR_05_the_server_dies_while_staff_think(apart: Restaurant, kil
     assert first.returncode == -signal.SIGKILL
     if killed == "after_the_answer":
         # Staff said yes, and the process died before it could act on it.
-        rest.sql(
+        await rest.change(
             "UPDATE approvals SET status = 'approved', decided_at = now(),"
             " decided_by = (SELECT id FROM staff_users WHERE username = 'staff')"
         )
@@ -342,7 +342,7 @@ async def test_the_action_itself_looks_again(
     diner, staff = await rest.diner(), await rest.staff()
     await ask_for_gift(rest, brain, diner)
     await waiting(staff)
-    rest.sql("UPDATE approvals SET busy_until = now() + interval '1 hour'")  # keep the server off
+    await rest.change("UPDATE approvals SET busy_until = now() + interval '1 hour'")  # hands off
     decide(rest, "approved")
     [(approval_id, args)] = rest.sql("SELECT id, args FROM approvals")
     db = Database(settings)
@@ -366,7 +366,7 @@ async def test_X_APR_01_saved_arguments_that_change_after_the_yes_do_nothing(
     other = await accepted(rest, diner, staff, {"Masala chai": 1})
     await ask_to_cancel(diner, shown)
     await waiting(staff)
-    rest.sql("UPDATE approvals SET busy_until = now() + interval '1 hour'")  # keep the server off
+    await rest.change("UPDATE approvals SET busy_until = now() + interval '1 hour'")  # hands off
     db = Database(settings)
     try:
         [(approval_id,)] = rest.sql("SELECT id FROM approvals")
@@ -399,7 +399,7 @@ async def test_X_APR_02_a_no_never_comes_near_the_action(
     diner, staff = await rest.diner(), await rest.staff()
     await ask_to_cancel(diner, await accepted(rest, diner, staff))
     await waiting(staff)
-    rest.sql("UPDATE approvals SET busy_until = now() + interval '1 hour'")  # keep the server off
+    await rest.change("UPDATE approvals SET busy_until = now() + interval '1 hour'")  # hands off
     db = Database(settings)
     try:
         [(approval_id,)] = rest.sql("SELECT id FROM approvals")
@@ -551,7 +551,7 @@ async def test_the_saved_steps_are_deleted_a_day_later(
         while rest.sql("SELECT busy_until FROM approvals") != [(None,)]:
             await asyncio.sleep(0.05)
     assert rest.sql(saved)[0][0] > 0
-    rest.sql("UPDATE approvals SET finished_at = now() - interval '2 days'")
+    await rest.change("UPDATE approvals SET finished_at = now() - interval '2 days'")
     db = Database(settings)
     try:
         await tidy(db, rest.tenant_id, settings)
@@ -603,7 +603,7 @@ async def test_M_AGT_08_trajcheck_sees_a_person_asked_first(
     else:
         await ask_to_cancel(diner, await accepted(rest, diner, staff))
     await waiting(staff)
-    rest.sql("UPDATE approvals SET busy_until = now() + interval '1 hour'")  # keep the server off
+    await rest.change("UPDATE approvals SET busy_until = now() + interval '1 hour'")  # hands off
     db = Database(settings)
     try:
         [(approval_id,)] = rest.sql("SELECT id FROM approvals")

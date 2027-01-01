@@ -204,7 +204,7 @@ async def test_worker_process_times_out_orders_and_stops_cleanly(
 ) -> None:
     diner = await rest.diner()
     await order(diner, rest, {"Dal makhani": 1})
-    rest.sql("UPDATE orders SET expires_at = now()")
+    await rest.change("UPDATE orders SET expires_at = now()")
     process = await asyncio.create_subprocess_exec(
         sys.executable,
         "-m",

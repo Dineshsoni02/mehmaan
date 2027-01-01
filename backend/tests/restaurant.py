@@ -104,7 +104,14 @@ class Restaurant:
 
         with self.engine.begin() as conn:
             set_tenant(conn, self.tenant_id)
+            # Waiting for a row that the app holds would stop the app as well: fail instead.
+            conn.execute(text("SET LOCAL lock_timeout = '10s'"))
             return run(conn)
+
+    async def change(self, statement: str, **params: Any) -> None:
+        """For rows that the app may hold at this moment. In a thread, because the app runs on
+        the same event loop: waiting for it here would stop it, and both would wait for ever."""
+        await asyncio.to_thread(self.sql, statement, **params)
 
     def browser(self) -> Browser:
         # The server closes an idle connection after 5 seconds. Let go of it before that, or a
