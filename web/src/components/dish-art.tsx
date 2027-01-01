@@ -27,7 +27,10 @@ function scatter(rand: Rand, count: number, radius: number) {
   });
 }
 
-function Leaves({ rand, n, radius }: { rand: Rand; n: number; radius: number }) {
+/** Each component makes its own generator. Sharing one would make the picture depend on
+ *  how often React renders, and differ between server and browser. */
+function Leaves({ seed, n, radius }: { seed: string; n: number; radius: number }) {
+  const rand = seeded(`${seed} leaves`);
   return scatter(rand, n, radius).map((p, i) => (
     <g key={i} transform={`translate(${p.x} ${p.y}) rotate(${p.a})`} fill={i % 2 ? "#5d9440" : "#3f7a2f"}>
       <ellipse cx="0" cy="-2.4" rx="1.7" ry="2.6" />
@@ -48,7 +51,8 @@ function Plate({ rim = "#f4efe3", well = "#fffaf0" }: { rim?: string; well?: str
   );
 }
 
-function Dish({ kind, base, accent, rand }: { kind: string; base: string; accent: string; rand: Rand }) {
+function Dish({ kind, base, accent, seed }: { kind: string; base: string; accent: string; seed: string }) {
+  const rand = seeded(seed);
   switch (kind) {
     case "curry": {
       const swirl = Math.round(rand() * 360);
@@ -66,7 +70,7 @@ function Dish({ kind, base, accent, rand }: { kind: string; base: string; accent
             ))}
             <path d="M28 44c8-10 20-12 30-6s12 16 4 21-18 1-17-6 9-7 12-3" fill="none" stroke="#fff3dd" strokeOpacity="0.75" strokeWidth="2.4" strokeLinecap="round" />
           </g>
-          <Leaves rand={rand} n={4} radius={20} />
+          <Leaves seed={seed} n={4} radius={20} />
         </>
       );
     }
@@ -80,7 +84,7 @@ function Dish({ kind, base, accent, rand }: { kind: string; base: string; accent
           {scatter(rand, 16, 27).map((p, i) => (
             <circle key={i} cx={p.x} cy={p.y} r={r1(1.8 + rand() * 2)} fill={accent} opacity="0.92" />
           ))}
-          <Leaves rand={rand} n={2} radius={10} />
+          <Leaves seed={seed} n={2} radius={10} />
         </>
       );
     case "rice":
@@ -91,7 +95,7 @@ function Dish({ kind, base, accent, rand }: { kind: string; base: string; accent
           {scatter(rand, 74, 29).map((p, i) => (
             <ellipse key={i} cx={p.x} cy={p.y} rx="3.4" ry="1.2" fill={i % 5 === 0 ? accent : i % 3 === 0 ? "#fffdf4" : base} stroke="#7a5a1e" strokeOpacity="0.22" strokeWidth="0.4" transform={`rotate(${p.a} ${p.x} ${p.y})`} />
           ))}
-          <Leaves rand={rand} n={3} radius={13} />
+          <Leaves seed={seed} n={3} radius={13} />
         </>
       );
     case "bread":
@@ -212,7 +216,7 @@ export function DishArt({ art, name, className = "" }: { art: string; name: stri
       style={{ background: `color-mix(in srgb, ${base} 26%, var(--sunken))` }}
     >
       <svg viewBox="2 2 96 96" className="size-full" preserveAspectRatio="xMidYMid meet">
-        <Dish kind={kind} base={base} accent={accent} rand={seeded(name)} />
+        <Dish kind={kind} base={base} accent={accent} seed={name} />
       </svg>
     </span>
   );

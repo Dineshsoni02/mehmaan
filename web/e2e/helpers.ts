@@ -41,7 +41,12 @@ export async function device(
   options: BrowserContextOptions = {},
 ): Promise<Page> {
   const context = await browser.newContext({ viewport, hasTouch: true, ...options });
-  return context.newPage();
+  const page = await context.newPage();
+  // Includes React finding that the server and the browser drew different pages.
+  page.on("pageerror", (error) => {
+    throw error;
+  });
+  return page;
 }
 
 export async function scan(page: Page, r: Restaurant, table = "4") {
