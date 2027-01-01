@@ -2,7 +2,7 @@
 SHELL := /bin/bash
 API := cd backend && uv run --env-file ../.env
 
-.PHONY: help setup dev stop check lint types test test-api test-web shots search-model eval-search eval-model links audit secrets reset-db
+.PHONY: help setup dev stop check lint types test test-api test-web shots demo search-model eval-search eval-model backup restore mutations load links audit secrets reset-db
 
 help: ## Show this list
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | sed -E 's/:.*## /\t/' | expand -t 14
@@ -45,7 +45,15 @@ test-web: ## Web unit tests, then browser tests against the real stack
 	set -a && . ./.env && set +a && cd web && npx playwright test $(ARGS)
 
 shots: ## Pictures of every screen, in web/.shots
-	SHOTS=1 $(MAKE) test-web ARGS=screenshots
+	$(MAKE) test-web ARGS=screenshots
+
+demo: ## Record the demo film with made-up data, in web/.demo
+	docker compose up -d --wait db
+	cd web && npx playwright install ffmpeg
+	set -a && . ./.env && set +a && cd web && npx playwright test --config playwright.demo.config.ts
+	@command -v ffmpeg >/dev/null || { echo "Open web/.demo/index.html"; exit 0; }; \
+	cd web/.demo && ffmpeg -loglevel error -y -i phone.webm -i tablet.webm -filter_complex hstack \
+	-c:v libx264 -pix_fmt yuv420p demo.mp4 && echo "web/.demo/demo.mp4"
 
 search-model: ## Download the search model, 135 MB, checked by hash (optional)
 	$(API) python -m app.ai.embed .models
@@ -58,6 +66,15 @@ eval-model: ## Test the real model on the chat cases. COSTS MONEY, needs a key, 
 	docker compose up -d --wait db
 	$(API) python -m evals.run_model
 
+mutations: ## Remove one safeguard at a time and see if a test notices. Takes an hour or more
+	docker compose up -d --wait db
+	$(API) python tests/mutate.py $(ARGS)
+
+load: ## A short burst against the whole app, on a database of its own
+	docker compose up -d --wait db
+	cd web && NEXT_DIST_DIR=.next-e2e npx next build >/dev/null
+	$(API) python tests/load.py
+
 links: ## Print the table links of the demo restaurant
 	@$(API) python -m app.cli links
 
@@ -67,6 +84,12 @@ audit: ## Known vulnerabilities in dependencies
 
 secrets: ## Scan the git history for secrets (needs gitleaks)
 	gitleaks git --redact --no-banner .
+
+backup: ## Write the whole database to backups/
+	@./scripts/backup.sh
+
+restore: ## FILE=backups/... NAME=new_database: put a backup into a new database
+	@./scripts/restore.sh "$(FILE)" "$(NAME)"
 
 reset-db: ## Delete this project's database and seed it again
 	docker compose down --volumes
