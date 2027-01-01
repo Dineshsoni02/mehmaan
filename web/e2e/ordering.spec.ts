@@ -211,8 +211,10 @@ test("the diner cancels before staff accept, and the owner sets the limits", asy
   const tablet = await device(browser, TABLET);
   await signIn(tablet, restaurant, "owner");
   await tablet.goto("/staff/settings");
-  await tablet.getByLabel("Flag orders with more dishes than").fill("2");
-  await tablet.getByRole("button", { name: "Save" }).click();
+  const flag = tablet.getByLabel("Flag orders with more dishes than");
+  await flag.fill("2");
+  // The page has more forms, each with its own Save.
+  await tablet.locator("form").filter({ has: flag }).getByRole("button", { name: "Save" }).click();
   await expect(tablet.getByText("Saved")).toBeVisible();
   await tablet.getByRole("link", { name: /Orders/ }).click();
 
