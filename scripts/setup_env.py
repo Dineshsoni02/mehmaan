@@ -52,6 +52,8 @@ def main() -> None:
         "WEB_ORIGIN": f"http://localhost:{web_port}",
         "API_INTERNAL_URL": f"http://127.0.0.1:{api_port}",
         "COOKIE_SECURE": "false",
+        # Set by the Next.js server here. In production: the header your edge overwrites.
+        "CLIENT_IP_HEADER": "x-forwarded-for",
         "SEED_OWNER_PASSWORD": secrets.token_urlsafe(12),
         "SEED_STAFF_PASSWORD": secrets.token_urlsafe(12),
     }

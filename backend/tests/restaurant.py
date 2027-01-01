@@ -1,0 +1,123 @@
+"""A throwaway restaurant with clients that behave like the browser does."""
+
+from __future__ import annotations
+
+import uuid
+from dataclasses import dataclass, field
+from functools import lru_cache
+from typing import Any
+
+import httpx
+from sqlalchemy import Connection, Engine, insert, select, text
+
+from app.config import Settings
+from app.models import MenuItem, StaffUser, Tenant
+from app.security import TableToken, hash_password
+from app.seed import create_tenant, seed_menu, seed_tables, set_tenant
+
+ORIGIN = "http://testserver.local"
+PASSWORD = "correct horse battery"
+
+
+@lru_cache
+def _password_hash() -> str:
+    return hash_password(PASSWORD)  # slow on purpose, so once per run
+
+
+class Browser(httpx.AsyncClient):
+    """Sends what the web app sends: Origin, our header, and a fresh idempotency key."""
+
+    async def request(  # type: ignore[override]
+        self, method: str, url: str, *, key: str | None = None, **kwargs: Any
+    ) -> httpx.Response:
+        headers = {"Origin": ORIGIN, "X-Requested-With": "mehmaan"}
+        if method not in ("GET", "HEAD"):
+            headers["Idempotency-Key"] = key or uuid.uuid4().hex
+        headers.update(kwargs.pop("headers", None) or {})
+        return await super().request(method, url, headers=headers, **kwargs)
+
+    async def post(self, url: str, **kwargs: Any) -> httpx.Response:  # type: ignore[override]
+        return await self.request("POST", url, **kwargs)
+
+    async def put(self, url: str, **kwargs: Any) -> httpx.Response:  # type: ignore[override]
+        return await self.request("PUT", url, **kwargs)
+
+
+@dataclass
+class Restaurant:
+    engine: Engine
+    base_url: str
+    settings: Settings
+    tenant_id: uuid.UUID
+    slug: str
+    tables: dict[str, uuid.UUID]
+    items: dict[str, uuid.UUID]
+    clients: list[Browser] = field(default_factory=list)
+
+    @classmethod
+    def create(cls, engine: Engine, base_url: str, settings: Settings) -> Restaurant:
+        slug = f"t-{uuid.uuid4().hex[:12]}"
+        with engine.begin() as conn:
+            tenant_id = create_tenant(conn, slug, name_en=f"Kitchen {slug}")
+            seed_menu(conn, tenant_id)
+            tables = seed_tables(conn, tenant_id)
+            conn.execute(
+                insert(StaffUser),
+                [
+                    {
+                        "tenant_id": tenant_id,
+                        "username": name,
+                        "display_name": name.title(),
+                        "role": role,
+                        "password_hash": _password_hash(),
+                    }
+                    for name, role in (("owner", "owner"), ("staff", "staff"), ("staff2", "staff"))
+                ],
+            )
+            items = {
+                name: item_id
+                for item_id, name in conn.execute(select(MenuItem.id, MenuItem.name_en))
+            }
+        return cls(engine, base_url, settings, tenant_id, slug, tables, items)
+
+    async def close(self) -> None:
+        for client in self.clients:
+            await client.aclose()
+        with self.engine.begin() as conn:
+            set_tenant(conn, self.tenant_id)
+            conn.execute(Tenant.__table__.delete().where(Tenant.id == self.tenant_id))  # type: ignore[attr-defined]
+
+    def sql(self, statement: str, **params: Any) -> list[Any]:
+        """Direct access as the table owner, to arrange or inspect state."""
+
+        def run(conn: Connection) -> list[Any]:
+            result = conn.execute(text(statement), params)
+            return list(result.all()) if result.returns_rows else []
+
+        with self.engine.begin() as conn:
+            set_tenant(conn, self.tenant_id)
+            return run(conn)
+
+    def browser(self) -> Browser:
+        client = Browser(base_url=self.base_url, timeout=20)
+        self.clients.append(client)
+        return client
+
+    def token(self, label: str, *, version: int = 1, expires_at: int = 0) -> str:
+        token = TableToken(self.tenant_id, self.tables[label], version, expires_at)
+        return token.sign(self.settings.table_token_key.get_secret_value())
+
+    async def staff(self, username: str = "staff") -> Browser:
+        client = self.browser()
+        response = await client.post(
+            "/api/staff/login",
+            json={"restaurant": self.slug, "username": username, "password": PASSWORD},
+        )
+        assert response.status_code == 200, response.text
+        return client
+
+    async def diner(self, label: str = "4") -> Browser:
+        client = self.browser()
+        response = await client.post("/api/diner/session", json={"token": self.token(label)})
+        assert response.status_code == 200, response.text
+        return client

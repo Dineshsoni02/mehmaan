@@ -3,14 +3,26 @@
 from __future__ import annotations
 
 import argparse
+import getpass
 import os
 import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
 
-from sqlalchemy import create_engine
+from sqlalchemy import Connection, create_engine, select
 
 from app.bootstrap import bootstrap
 from app.config import MigrationSettings, sqlalchemy_url
-from app.seed import create_tenant, find_tenant, seed_menu
+from app.models import DiningTable
+from app.security import TableToken
+from app.seed import (
+    create_staff,
+    create_tenant,
+    find_tenant,
+    seed_menu,
+    seed_tables,
+    set_tenant,
+)
 
 DEMO_SLUG = "imli-lantern"
 
@@ -22,19 +34,79 @@ def _env(name: str) -> str:
     return value
 
 
+@contextmanager
+def _owner_connection() -> Iterator[Connection]:
+    url = MigrationSettings().owner_database_url.get_secret_value()
+    engine = create_engine(sqlalchemy_url(url))
+    try:
+        with engine.begin() as conn:
+            yield conn
+    finally:
+        engine.dispose()
+
+
 def cmd_bootstrap(_: argparse.Namespace) -> None:
     bootstrap(_env("ADMIN_DATABASE_URL"), _env("OWNER_DATABASE_URL"), _env("DATABASE_URL"))
     print("database roles and database ready")
 
 
 def cmd_seed(args: argparse.Namespace) -> None:
-    url = MigrationSettings().owner_database_url.get_secret_value()
-    with create_engine(sqlalchemy_url(url)).begin() as conn:
+    with _owner_connection() as conn:
         if find_tenant(conn, args.slug):
             print(f"{args.slug}: already there, nothing changed")
             return
-        seed_menu(conn, create_tenant(conn, args.slug))
+        tenant_id = create_tenant(conn, args.slug)
+        seed_menu(conn, tenant_id)
+        seed_tables(conn, tenant_id)
+        for username, name, role, variable in (
+            ("owner", "Asha", "owner", "SEED_OWNER_PASSWORD"),
+            ("staff", "Ravi", "staff", "SEED_STAFF_PASSWORD"),
+        ):
+            create_staff(
+                conn,
+                tenant_id,
+                username=username,
+                display_name=name,
+                role=role,
+                password=_env(variable),
+            )
     print(f"{args.slug}: created")
+
+
+def cmd_create_staff(args: argparse.Namespace) -> None:
+    password = getpass.getpass("Password (at least 10 characters): ")
+    if len(password) < 10:
+        raise SystemExit("Too short.")
+    with _owner_connection() as conn:
+        tenant_id = find_tenant(conn, args.slug)
+        if tenant_id is None:
+            raise SystemExit(f"No restaurant called {args.slug}")
+        create_staff(
+            conn,
+            tenant_id,
+            username=args.username,
+            display_name=args.name,
+            role=args.role,
+            password=password,
+        )
+    print("created")
+
+
+def cmd_links(args: argparse.Namespace) -> None:
+    """Print table links, so the diner side can be opened without a phone camera."""
+    with _owner_connection() as conn:
+        tenant_id = find_tenant(conn, args.slug)
+        if tenant_id is None:
+            raise SystemExit(f"No restaurant called {args.slug}")
+        set_tenant(conn, tenant_id)
+        rows = conn.execute(
+            select(DiningTable.id, DiningTable.label, DiningTable.code_version)
+            .where(DiningTable.active)
+            .order_by(DiningTable.label)
+        ).all()
+    for row in sorted(rows, key=lambda r: (len(r.label), r.label)):
+        token = TableToken(tenant_id, row.id, row.code_version).sign(_env("TABLE_TOKEN_KEY"))
+        print(f"Table {row.label:<4} {_env('WEB_ORIGIN')}/t/{token}")
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -44,6 +116,15 @@ def main(argv: list[str] | None = None) -> None:
     seed = sub.add_parser("seed", help="create the demo restaurant if it is missing")
     seed.add_argument("--slug", default=DEMO_SLUG)
     seed.set_defaults(run=cmd_seed)
+    links = sub.add_parser("links", help="print the table links of a restaurant")
+    links.add_argument("--slug", default=DEMO_SLUG)
+    links.set_defaults(run=cmd_links)
+    staff = sub.add_parser("create-staff", help="add a staff account; asks for the password")
+    staff.add_argument("--slug", default=DEMO_SLUG)
+    staff.add_argument("--username", required=True)
+    staff.add_argument("--name", required=True)
+    staff.add_argument("--role", choices=("owner", "staff"), default="staff")
+    staff.set_defaults(run=cmd_create_staff)
     args = parser.parse_args(argv)
     args.run(args)
 

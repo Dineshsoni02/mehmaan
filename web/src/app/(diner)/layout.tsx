@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
+import { Providers } from "@/components/providers";
 import "../globals.css";
 
 export const metadata: Metadata = {
@@ -19,9 +20,14 @@ export default async function DinerLayout({ children }: { children: React.ReactN
   const lang = jar.get("mh_lang")?.value === "hi" ? "hi" : "en";
   const saved = jar.get("mh_theme")?.value;
   const theme = saved === "light" || saved === "dark" ? saved : "system";
+  const nonce = (await headers()).get("x-nonce") ?? undefined;
   return (
     <html lang={lang} data-theme={theme}>
-      <body>{children}</body>
+      <body>
+        <Providers lang={lang} langCookie="mh_lang" nonce={nonce}>
+          {children}
+        </Providers>
+      </body>
     </html>
   );
 }

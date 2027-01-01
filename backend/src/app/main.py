@@ -3,23 +3,23 @@
 from __future__ import annotations
 
 import logging
-import re
-import time
-import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from starlette.middleware.base import RequestResponseEndpoint
-from starlette.responses import Response
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.config import Settings, get_settings
 from app.db import Database
-from app.logs import configure_logging, request_id_var, tenant_id_var
+from app.errors import AppError, ReplayResponse
+from app.limits import RateLimiter
+from app.logs import configure_logging
+from app.middleware import Edge, error_response
+from app.routes import diner, staff
 
-log = logging.getLogger("app.http")
-_REQUEST_ID = re.compile(r"^[A-Za-z0-9-]{8,64}$")
+log = logging.getLogger("app")
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -38,28 +38,39 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app = FastAPI(title="mehmaan", lifespan=lifespan, docs_url=None, redoc_url=None)
     app.state.settings = settings
+    app.state.limiter = RateLimiter()
+    app.add_middleware(Edge, settings=settings, limiter=app.state.limiter)
+    app.include_router(diner.router)
+    app.include_router(staff.router)
 
-    @app.middleware("http")
-    async def access_log(request: Request, call_next: RequestResponseEndpoint) -> Response:
-        supplied = request.headers.get("x-request-id", "")
-        rid = supplied if _REQUEST_ID.match(supplied) else uuid.uuid4().hex
-        request_id_var.set(rid)
-        tenant_id_var.set(None)
-        started = time.perf_counter()
-        response = await call_next(request)
-        response.headers["X-Request-ID"] = rid
-        route = request.scope.get("route")
-        log.info(
-            "request",
-            extra={
-                "method": request.method,
-                # The route template, not the raw path: no IDs or tokens in logs.
-                "route": getattr(route, "path", "unmatched"),
-                "status": response.status_code,
-                "ms": round((time.perf_counter() - started) * 1000, 1),
-            },
+    @app.exception_handler(AppError)
+    async def app_error(_: Request, exc: AppError) -> JSONResponse:
+        return error_response(exc)
+
+    @app.exception_handler(ReplayResponse)
+    async def replay(_: Request, exc: ReplayResponse) -> JSONResponse:
+        return JSONResponse(exc.body, status_code=exc.status, headers={"Idempotent-Replay": "true"})
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid(_: Request, exc: RequestValidationError) -> JSONResponse:
+        # Field names and reasons only. The input itself is not echoed back.
+        fields = [{"loc": e["loc"], "type": e["type"]} for e in exc.errors()]
+        return JSONResponse(
+            {"code": "invalid", "message": "Some fields are not valid.", "fields": fields},
+            status_code=422,
         )
-        return response
+
+    @app.exception_handler(SQLAlchemyError)
+    async def database_error(_: Request, exc: SQLAlchemyError) -> JSONResponse:
+        # Every change is one transaction, so it is saved whole or not at all. If the
+        # connection dies during the commit we cannot know which; a retry with the same
+        # idempotency key is safe either way.
+        log.error("database error", extra={"error": type(exc).__name__}, exc_info=exc)
+        return JSONResponse(
+            {"code": "unavailable", "message": "Could not confirm that. Please try again."},
+            status_code=503,
+            headers={"Retry-After": "2"},
+        )
 
     @app.get("/healthz")
     async def healthz() -> dict[str, str]:

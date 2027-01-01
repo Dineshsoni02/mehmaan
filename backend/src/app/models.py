@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
+from typing import Any
 
 from sqlalchemy import (
     ARRAY,
@@ -25,6 +26,7 @@ from sqlalchemy import (
     func,
     text,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -42,6 +44,7 @@ class Base(DeclarativeBase):
         datetime: DateTime(timezone=True),
         str: Text,
         list[str]: ARRAY(Text),
+        dict[str, Any]: JSONB,
     }
 
 
@@ -165,3 +168,120 @@ class MenuOption(TenantMixin, Base):
     name_hi: Mapped[str]
     price_delta_paise: Mapped[int] = mapped_column(server_default="0")
     in_stock: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+
+
+class StaffUser(TenantMixin, CreatedMixin, Base):
+    __tablename__ = "staff_users"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "id"),
+        UniqueConstraint("tenant_id", "username"),
+        CheckConstraint("role IN ('owner','staff')", name="role_known"),
+        CheckConstraint("username = lower(username)", name="username_lower"),
+    )
+
+    username: Mapped[str]
+    display_name: Mapped[str]
+    password_hash: Mapped[str]
+    role: Mapped[str]
+    active: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+
+
+class StaffSession(TenantMixin, CreatedMixin, Base):
+    __tablename__ = "staff_sessions"
+    __table_args__ = (
+        tenant_fk("staff_user_id", "staff_users"),
+        Index(None, "tenant_id", "staff_user_id"),
+    )
+
+    staff_user_id: Mapped[uuid.UUID]
+    # SHA-256 of the cookie secret. A leaked table cannot be used to sign in.
+    token_hash: Mapped[bytes] = mapped_column(unique=True)
+    expires_at: Mapped[datetime]
+    revoked_at: Mapped[datetime | None]
+
+
+class DiningTable(TenantMixin, CreatedMixin, Base):
+    __tablename__ = "dining_tables"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "id"),
+        UniqueConstraint("tenant_id", "label"),
+        CheckConstraint("seats BETWEEN 1 AND 50", name="seats_range"),
+    )
+
+    label: Mapped[str]
+    seats: Mapped[int] = mapped_column(server_default="4")
+    # Part of the signed QR token. Adding one makes every older code useless.
+    code_version: Mapped[int] = mapped_column(server_default="1")
+    active: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+
+
+class TableSession(TenantMixin, Base):
+    """One party's visit to one table. Every order round during the visit links here."""
+
+    __tablename__ = "table_sessions"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "id"),
+        tenant_fk("table_id", "dining_tables"),
+        Index(
+            "uq_table_sessions_one_open",
+            "tenant_id",
+            "table_id",
+            unique=True,
+            postgresql_where=text("closed_at IS NULL"),
+        ),
+    )
+
+    table_id: Mapped[uuid.UUID]
+    opened_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    closed_at: Mapped[datetime | None]
+
+
+class DinerSession(TenantMixin, CreatedMixin, Base):
+    """One phone at one table."""
+
+    __tablename__ = "diner_sessions"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "id"),
+        tenant_fk("table_session_id", "table_sessions"),
+        Index(None, "tenant_id", "table_session_id"),
+    )
+
+    table_session_id: Mapped[uuid.UUID]
+    token_hash: Mapped[bytes] = mapped_column(unique=True)
+    code_version: Mapped[int]
+    expires_at: Mapped[datetime]
+
+
+class AuditLog(TenantMixin, Base):
+    """Append-only: the app role may INSERT and SELECT, never UPDATE or DELETE."""
+
+    __tablename__ = "audit_log"
+    __table_args__ = (
+        Index(None, "tenant_id", "at"),
+        Index(None, "tenant_id", "subject_type", "subject_id"),
+    )
+
+    at: Mapped[datetime] = mapped_column(server_default=func.now())
+    actor_type: Mapped[str]
+    actor_id: Mapped[uuid.UUID | None]
+    action: Mapped[str]
+    subject_type: Mapped[str]
+    subject_id: Mapped[uuid.UUID | None]
+    detail: Mapped[dict[str, Any]] = mapped_column(server_default=text("'{}'::jsonb"))
+
+
+class IdempotencyKey(Base):
+    """The first response to a request, kept so that a repeat returns the same one."""
+
+    __tablename__ = "idempotency_keys"
+    __table_args__ = (Index(None, "tenant_id", "created_at"),)
+
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("tenants.id", ondelete="CASCADE"), primary_key=True
+    )
+    actor: Mapped[str] = mapped_column(primary_key=True)
+    key: Mapped[str] = mapped_column(primary_key=True)
+    request_hash: Mapped[bytes]
+    status_code: Mapped[int | None]
+    response: Mapped[dict[str, Any] | None]
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())

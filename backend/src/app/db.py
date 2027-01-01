@@ -36,6 +36,7 @@ class Database:
             max_overflow=settings.db_max_overflow,
             pool_pre_ping=True,
             pool_timeout=5,
+            hide_parameters=True,  # values must not reach the logs inside an error message
             connect_args={"connect_timeout": settings.db_connect_timeout_s},
         )
         self._sessions = async_sessionmaker(self.engine, expire_on_commit=False)

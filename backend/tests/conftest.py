@@ -7,7 +7,7 @@ import asyncio
 import os
 import subprocess
 import sys
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
@@ -17,10 +17,12 @@ import psycopg
 import pytest
 import uvicorn
 from psycopg import sql
+from sqlalchemy import Engine, create_engine
 
 from app.bootstrap import bootstrap
-from app.config import Settings
+from app.config import Settings, sqlalchemy_url
 from app.main import create_app
+from restaurant import ORIGIN, Restaurant
 
 BACKEND = Path(__file__).resolve().parent.parent
 TEST_DB = "mehmaan_test"
@@ -101,13 +103,54 @@ async def serve(settings: Settings) -> AsyncIterator[str]:
 
 @pytest.fixture(scope="session")
 def settings(db_env: dict[str, str]) -> Settings:
-    return Settings(database_url=db_env["DATABASE_URL"])
+    return Settings(
+        database_url=db_env["DATABASE_URL"],
+        table_token_key="test-only-key-" + "x" * 32,
+        web_origin=ORIGIN,
+        cookie_secure=False,
+        # Every test shares one address, so the shared server gets high limits.
+        # The limits themselves are tested on their own server.
+        rate_ip_per_min=1_000_000,
+        rate_session_per_min=100_000,
+        rate_login_ip_per_min=100_000,
+        rate_login_user_per_min=100_000,
+        rate_scan_ip_per_min=100_000,
+    )
 
 
 @pytest.fixture(scope="session")
 async def base_url(settings: Settings) -> AsyncIterator[str]:
     async with serve(settings) as url:
         yield url
+
+
+@pytest.fixture(scope="session")
+def owner_engine(db_env: dict[str, str]) -> Iterator[Engine]:
+    engine = create_engine(sqlalchemy_url(db_env["OWNER_DATABASE_URL"]))
+    yield engine
+    engine.dispose()
+
+
+@pytest.fixture
+async def make_restaurant(
+    owner_engine: Engine, base_url: str, settings: Settings
+) -> AsyncIterator[Callable[[], Awaitable[Restaurant]]]:
+    """Each test gets its own restaurant, deleted afterwards."""
+    made: list[Restaurant] = []
+
+    async def make() -> Restaurant:
+        restaurant = await asyncio.to_thread(Restaurant.create, owner_engine, base_url, settings)
+        made.append(restaurant)
+        return restaurant
+
+    yield make
+    for restaurant in made:
+        await restaurant.close()
+
+
+@pytest.fixture
+async def rest(make_restaurant: Callable[[], Awaitable[Restaurant]]) -> Restaurant:
+    return await make_restaurant()
 
 
 @pytest.fixture

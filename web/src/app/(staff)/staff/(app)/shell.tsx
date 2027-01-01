@@ -1,0 +1,168 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
+import { createContext, useContext, useEffect, useMemo, useState } from "react";
+import { CommandPalette, type Command } from "@/components/command-palette";
+import { Icon, type IconName } from "@/components/icons";
+import { Blank, Button, IconButton, LanguageButton, ThemeButton } from "@/components/ui";
+import { api, ApiError } from "@/lib/api";
+import { useLang } from "@/lib/i18n";
+import { Me } from "@/lib/schemas";
+import { errorText } from "@/lib/strings";
+
+const StaffContext = createContext<Me | null>(null);
+
+export function useMe(): Me {
+  const me = useContext(StaffContext);
+  if (!me) throw new Error("useMe needs StaffShell");
+  return me;
+}
+
+export function StaffShell({ children }: { children: React.ReactNode }) {
+  const { t, lang } = useLang();
+  const router = useRouter();
+  const path = usePathname();
+  const [me, setMe] = useState<Me | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const [attempt, setAttempt] = useState(0);
+  const [palette, setPalette] = useState(false);
+
+  useEffect(() => {
+    const stop = new AbortController();
+    api("/api/staff/me", { schema: Me, signal: stop.signal })
+      .then(setMe)
+      .catch((e) => {
+        if (stop.signal.aborted) return;
+        if (e instanceof ApiError && e.status === 401) router.replace("/staff/login");
+        else setError(e);
+      });
+    return () => stop.abort();
+  }, [router, attempt]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setPalette((open) => !open);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const pages: { href: string; label: string; icon: IconName }[] = [
+    { href: "/staff/menu", label: t.menu, icon: "book" },
+    { href: "/staff/tables", label: t.tables, icon: "table" },
+  ];
+
+  async function signOut() {
+    try {
+      await api("/api/staff/logout", { method: "POST" });
+    } finally {
+      router.replace("/staff/login");
+    }
+  }
+
+  const commands: Command[] = [
+    ...pages.map((p) => ({ label: p.label, icon: p.icon, run: () => router.push(p.href) })),
+    { label: t.printCodes, icon: "print", run: () => router.push("/staff/codes") },
+    { label: t.signOut, icon: "out", run: signOut },
+  ];
+
+  if (!me) {
+    return (
+      <main className="grid min-h-dvh place-items-center">
+        {error ? (
+          <Blank
+            icon="offline"
+            text={errorText(t, error)}
+            action={
+              <Button
+                onClick={() => {
+                  setError(null);
+                  setAttempt((n) => n + 1);
+                }}
+              >
+                {t.retry}
+              </Button>
+            }
+          />
+        ) : (
+          <p role="status">{t.loading}</p>
+        )}
+      </main>
+    );
+  }
+
+  return (
+    <StaffContext value={me}>
+      <div className="flex min-h-dvh flex-col md:flex-row">
+        <nav
+          aria-label="mehmaan"
+          className="fixed inset-x-0 bottom-0 z-30 flex border-t border-line bg-surface pb-[env(safe-area-inset-bottom)] md:sticky md:top-0 md:h-dvh md:w-24 md:shrink-0 md:flex-col md:border-t-0 md:border-r md:py-3"
+        >
+          {pages.map((p) => {
+            const on = path.startsWith(p.href);
+            return (
+              <Link
+                key={p.href}
+                href={p.href}
+                aria-current={on ? "page" : undefined}
+                className={`relative flex min-h-16 flex-1 flex-col items-center justify-center gap-1 text-xs font-semibold -outline-offset-4 md:min-h-20 md:flex-none ${on ? "text-ink" : "text-muted"}`}
+              >
+                <span className={`grid h-8 w-14 place-items-center rounded-full ${on ? "bg-leaf-soft" : ""}`}>
+                  <Icon name={p.icon} />
+                </span>
+                {p.label}
+              </Link>
+            );
+          })}
+        </nav>
+        <div className="min-w-0 flex-1 pb-24 md:pb-6">
+          <header className="flex items-center justify-between gap-2 border-b border-line px-4 py-2">
+            <div className="min-w-0">
+              <p className="truncate font-semibold">{lang === "hi" ? me.restaurant_hi : me.restaurant_en}</p>
+              <p className="truncate text-xs text-muted">{me.display_name}</p>
+            </div>
+            <div className="flex shrink-0 items-center">
+              <IconButton icon="command" label={`${t.commands} (Ctrl K)`} onClick={() => setPalette(true)} />
+              <LanguageButton />
+              <ThemeButton cookie="mh_staff_theme" />
+              <IconButton icon="out" label={t.signOut} onClick={signOut} />
+            </div>
+          </header>
+          {children}
+        </div>
+      </div>
+      <CommandPalette open={palette} onClose={() => setPalette(false)} commands={commands} />
+    </StaffContext>
+  );
+}
+
+/** Loads a list and keeps the three states every screen needs. */
+export function useResource<T>(load: (signal: AbortSignal) => Promise<T>) {
+  const router = useRouter();
+  const [data, setData] = useState<T | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const [turn, setTurn] = useState(0);
+  const [loader] = useState(() => load);
+  useEffect(() => {
+    const stop = new AbortController();
+    loader(stop.signal)
+      .then((value) => {
+        setData(value);
+        setError(null);
+      })
+      .catch((e) => {
+        if (stop.signal.aborted) return;
+        if (e instanceof ApiError && e.status === 401) router.replace("/staff/login");
+        else setError(e);
+      });
+    return () => stop.abort();
+  }, [loader, router, turn]);
+  return useMemo(
+    () => ({ data, setData, error, reload: () => setTurn((n) => n + 1) }),
+    [data, error],
+  );
+}

@@ -16,6 +16,26 @@ class Settings(BaseSettings):
     db_max_overflow: int = Field(default=10, ge=0, le=100)
     db_connect_timeout_s: int = Field(default=3, ge=1, le=30)
 
+    # Signs table QR codes. Changing it makes every printed code useless.
+    table_token_key: SecretStr = Field(min_length=32)
+    # The address people open. Used in QR links and as the only accepted Origin.
+    web_origin: str = Field(pattern=r"^https?://[^/]+$")
+    cookie_secure: bool = True
+    # Header with the real client address, set by the edge proxy. It must be one the
+    # edge always overwrites, or anyone can fake their address. Empty: use the socket.
+    client_ip_header: str = ""
+
+    staff_session_hours: int = Field(default=12, ge=1, le=24)
+    diner_session_hours: int = Field(default=6, ge=1, le=24)
+
+    # Requests per minute. The per-address limit is high on purpose: everyone on the
+    # restaurant's Wi-Fi shares one address.
+    rate_ip_per_min: int = Field(default=900, ge=1)
+    rate_session_per_min: int = Field(default=150, ge=1)
+    rate_login_ip_per_min: int = Field(default=20, ge=1)
+    rate_login_user_per_min: int = Field(default=6, ge=1)
+    rate_scan_ip_per_min: int = Field(default=60, ge=1)
+
     @field_validator("database_url")
     @classmethod
     def _postgres_only(cls, value: SecretStr) -> SecretStr:

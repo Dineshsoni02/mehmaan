@@ -2,7 +2,7 @@
 SHELL := /bin/bash
 API := cd backend && uv run --env-file ../.env
 
-.PHONY: help setup dev stop check lint types test test-api test-web audit secrets reset-db
+.PHONY: help setup dev stop check lint types test test-api test-web links audit secrets reset-db
 
 help: ## Show this list
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | sed -E 's/:.*## /\t/' | expand -t 14
@@ -11,7 +11,7 @@ setup: ## Install everything, create .env, prepare and seed the database
 	git config core.hooksPath .githooks
 	python3 scripts/setup_env.py
 	cd backend && uv sync --locked
-	cd web && npm ci
+	cd web && npm ci && npx playwright install $(if $(CI),--with-deps) --only-shell chromium
 	docker compose up -d --wait db
 	$(API) python -m app.cli bootstrap
 	$(API) alembic upgrade head
@@ -37,10 +37,15 @@ test: test-api test-web ## Every test
 
 test-api: ## Python tests against a real Postgres
 	docker compose up -d --wait db
-	$(API) pytest
+	$(API) pytest $(ARGS)
 
-test-web: ## Web checks
-	cd web && npx next build
+test-web: ## Web unit tests, then browser tests against the real stack
+	docker compose up -d --wait db
+	cd web && npm test
+	set -a && . ./.env && set +a && cd web && npx playwright test $(ARGS)
+
+links: ## Print the table links of the demo restaurant
+	@$(API) python -m app.cli links
 
 audit: ## Known vulnerabilities in dependencies
 	cd backend && uv export --quiet --no-dev --no-emit-project --format requirements-txt | uvx pip-audit --disable-pip --require-hashes -r /dev/stdin

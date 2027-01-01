@@ -7,8 +7,18 @@ import uuid
 
 from sqlalchemy import Connection, insert, select, text
 
-from app.models import MenuCategory, MenuItem, MenuOption, MenuOptionGroup, Tenant, TenantDirectory
-from app.seed_data import MENU, RESTAURANT_EN, RESTAURANT_HI
+from app.models import (
+    DiningTable,
+    MenuCategory,
+    MenuItem,
+    MenuOption,
+    MenuOptionGroup,
+    StaffUser,
+    Tenant,
+    TenantDirectory,
+)
+from app.security import hash_password
+from app.seed_data import MENU, RESTAURANT_EN, RESTAURANT_HI, TABLES
 
 
 def set_tenant(conn: Connection, tenant_id: uuid.UUID) -> None:
@@ -94,3 +104,37 @@ def seed_menu(conn: Connection, tenant_id: uuid.UUID) -> None:
                         for o_pos, option in enumerate(group.options)
                     ],
                 )
+
+
+def seed_tables(conn: Connection, tenant_id: uuid.UUID) -> dict[str, uuid.UUID]:
+    set_tenant(conn, tenant_id)
+    ids = {label: uuid.uuid4() for label in TABLES}
+    conn.execute(
+        insert(DiningTable),
+        [{"id": i, "tenant_id": tenant_id, "label": label} for label, i in ids.items()],
+    )
+    return ids
+
+
+def create_staff(
+    conn: Connection,
+    tenant_id: uuid.UUID,
+    *,
+    username: str,
+    display_name: str,
+    role: str,
+    password: str,
+) -> uuid.UUID:
+    set_tenant(conn, tenant_id)
+    user_id = uuid.uuid4()
+    conn.execute(
+        insert(StaffUser).values(
+            id=user_id,
+            tenant_id=tenant_id,
+            username=username.lower(),
+            display_name=display_name,
+            role=role,
+            password_hash=hash_password(password),
+        )
+    )
+    return user_id

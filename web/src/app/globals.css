@@ -26,6 +26,8 @@
   --chilli: #b4231a;
   --on-chilli: #ffffff;
   --chilli-soft: #fbe3df;
+  --band: #17593a;
+  --on-band: #ffffff;
   --scrim: rgb(10 22 15 / 0.5);
   --shade: 0 1px 2px rgb(20 35 26 / 0.08), 0 8px 24px -12px rgb(20 35 26 / 0.22);
 }
@@ -49,6 +51,8 @@
   --chilli: #ff8c7c;
   --on-chilli: #2b0502;
   --chilli-soft: #44201b;
+  --band: #143424;
+  --on-band: #f1f8ee;
   --scrim: rgb(0 0 0 / 0.62);
   --shade: 0 1px 2px rgb(0 0 0 / 0.4), 0 10px 28px -14px rgb(0 0 0 / 0.8);
 }
@@ -73,7 +77,9 @@
     --chilli: #ff8c7c;
     --on-chilli: #2b0502;
     --chilli-soft: #44201b;
-    --scrim: rgb(0 0 0 / 0.62);
+    --band: #143424;
+  --on-band: #f1f8ee;
+  --scrim: rgb(0 0 0 / 0.62);
     --shade: 0 1px 2px rgb(0 0 0 / 0.4), 0 10px 28px -14px rgb(0 0 0 / 0.8);
   }
 }
@@ -97,6 +103,8 @@
   --color-chilli: var(--chilli);
   --color-on-chilli: var(--on-chilli);
   --color-chilli-soft: var(--chilli-soft);
+  --color-band: var(--band);
+  --color-on-band: var(--on-band);
   --color-scrim: var(--scrim);
   --color-white: #fff;
 
@@ -158,6 +166,12 @@
   font-stretch: 112%;
   font-weight: 700;
   letter-spacing: -0.01em;
+}
+
+/* This font leaves more room below the letters than above (for Devanagari vowel signs),
+   so text in a box looks too high. This puts it back in the optical centre. */
+@utility optical {
+  padding-top: 0.3em;
 }
 
 @utility tnum {
