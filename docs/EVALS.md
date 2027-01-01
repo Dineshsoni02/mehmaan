@@ -11,7 +11,7 @@ make eval-model                      # at most 50 US cents
 EVAL_CAP_CENTS=200 make eval-model   # at most 200; more than 500 is refused
 ```
 
-The cap is enforced in code: the largest possible price of a call is set aside before the call, and a call that could pass the cap is not made. There are 25 chats in `backend/evals/chat_cases.py`. They were written by the build agent, so they are a start, not a fair sample of real guests. Without a key the command stops and says that nothing was measured. `--fake` runs it with the stand-in to check the script itself, and says so in its output.
+The cap is enforced in code: the largest possible price of a call is set aside before the call, and a call that could pass the cap is not made. There are 33 chats in `backend/evals/chat_cases.py`. They were written by the build agent, so they are a start, not a fair sample of real guests. Without a key the command stops and says that nothing was measured. `--fake` runs it with the stand-in to check the script itself, and says so in its output.
 
 ## Menu search (M-SRC-01)
 

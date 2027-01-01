@@ -4,67 +4,23 @@ talk to a real server over real HTTP, so concurrency and streaming are real too.
 from __future__ import annotations
 
 import asyncio
+import base64
 import os
 import socket
-import subprocess
-import sys
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from contextlib import asynccontextmanager
-from pathlib import Path
-from urllib.parse import urlsplit, urlunsplit
 
 import httpx
-import psycopg
 import pytest
 import uvicorn
-from psycopg import sql
 from sqlalchemy import Engine, create_engine
 
 from app.ai.model import Brain
-from app.bootstrap import bootstrap
 from app.config import Settings, sqlalchemy_url
 from app.main import create_app
+from databases import TEST_DB, alembic, drop, drop_and_create
 from fake_brain import ScriptedBrain
 from restaurant import ORIGIN, Restaurant
-
-BACKEND = Path(__file__).resolve().parent.parent
-TEST_DB = "mehmaan_test"
-
-
-def with_db(url: str, name: str) -> str:
-    return urlunsplit(urlsplit(url)._replace(path=f"/{name}"))
-
-
-def drop(name: str) -> None:
-    assert name.startswith(TEST_DB), "tests may only drop their own databases"
-    with psycopg.connect(os.environ["ADMIN_DATABASE_URL"], autocommit=True) as conn:
-        conn.execute(
-            sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(name))
-        )
-
-
-def drop_and_create(name: str) -> dict[str, str]:
-    """A fresh, empty database with the real roles. Returns its environment."""
-    admin = os.environ["ADMIN_DATABASE_URL"]
-    drop(name)
-    env = {
-        "ADMIN_DATABASE_URL": admin,
-        "OWNER_DATABASE_URL": with_db(os.environ["OWNER_DATABASE_URL"], name),
-        "DATABASE_URL": with_db(os.environ["DATABASE_URL"], name),
-    }
-    bootstrap(env["ADMIN_DATABASE_URL"], env["OWNER_DATABASE_URL"], env["DATABASE_URL"])
-    return env
-
-
-def alembic(env: dict[str, str], *args: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        [sys.executable, "-m", "alembic", *args],
-        cwd=BACKEND,
-        env={**os.environ, **env},
-        capture_output=True,
-        text=True,
-        check=False,
-    )
 
 
 @pytest.fixture(scope="session")
@@ -127,6 +83,7 @@ def settings(db_env: dict[str, str]) -> Settings:
     return Settings(
         database_url=db_env["DATABASE_URL"],
         table_token_key="test-only-key-" + "x" * 32,
+        data_key=base64.urlsafe_b64encode(b"test-only-key-not-for-real-use-x").decode(),
         web_origin=ORIGIN,
         cookie_secure=False,
         stream_beat_s=0.3,
@@ -139,6 +96,8 @@ def settings(db_env: dict[str, str]) -> Settings:
         rate_scan_ip_per_min=100_000,
         rate_chat_session_per_min=100_000,
         rate_chat_ip_per_min=100_000,
+        rate_booking_ip_per_min=100_000,
+        rate_booking_read_ip_per_min=100_000,
     )
 
 

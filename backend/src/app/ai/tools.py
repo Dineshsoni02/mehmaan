@@ -12,6 +12,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import UTC, date, datetime
 from typing import Annotated, Any, Literal
 
 from langchain_core.tools import BaseTool, StructuredTool
@@ -19,7 +20,7 @@ from langgraph.runtime import get_runtime
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from sqlalchemy import Text, cast, func, select
 
-from app import offers
+from app import approvals, bookings, offers
 from app.ai.chat import add_event
 from app.ai.embed import Embedder
 from app.ai.phrases import rupees
@@ -27,7 +28,7 @@ from app.ai.search import Filters, find
 from app.db import Database
 from app.errors import AppError
 from app.menu import MenuOut, OptionGroupOut, is_available, load_groups
-from app.models import MenuItem, Order, Policy
+from app.models import MenuItem, Order, Policy, Tenant
 from app.orders import CartOut, describe, read_cart, set_line, set_offer
 from app.tickets import open_ticket
 
@@ -45,6 +46,8 @@ class Ctx:
     table_session_id: uuid.UUID
     conversation_id: uuid.UUID
     turn: int
+    # Called after a request to staff is saved, to take it to the point where it waits.
+    kick_approval: Callable[[uuid.UUID], None] = lambda _: None
 
 
 class ToolProblem(Exception):  # noqa: N818 - an answer for the model, not a crash
@@ -405,6 +408,167 @@ async def get_staff(reason: str = "") -> Any:
     return await _ticket("person", reason)
 
 
+class AskToCancel(Args):
+    round: int = Field(ge=1, le=1000, description="The order's round, from my_orders")
+    reason: str = Field(default="", max_length=300, description="In short, in the guest's words")
+
+
+async def ask_to_cancel(round: int, reason: str = "") -> Any:
+    """Ask the staff to cancel an order of this guest that they have accepted. They decide."""
+    ctx = _ctx()
+    async with ctx.db.tenant_tx(ctx.tenant_id) as db:
+        order_id = await db.scalar(
+            select(Order.id).where(
+                Order.tenant_id == ctx.tenant_id,
+                Order.table_session_id == ctx.table_session_id,
+                Order.round == round,
+            )
+        )
+        if order_id is None:
+            raise ToolProblem("This table has no such round. Look with my_orders.")
+        try:
+            row = await approvals.ask_to_cancel(
+                db,
+                ctx.tenant_id,
+                diner_session_id=ctx.diner_session_id,
+                table_session_id=ctx.table_session_id,
+                order_id=order_id,
+                source="assistant",
+                reason=reason,
+            )
+        except AppError as exc:
+            raise ToolProblem(_CANCEL_REFUSED.get(exc.body.get("state", ""), str(exc))) from exc
+    ctx.kick_approval(row.id)
+    return {"staff_asked": True}
+
+
+_CANCEL_REFUSED = {
+    "awaiting_staff": "Staff have not accepted it yet. The guest can cancel it with the button "
+    "under their orders.",
+    "ready": "It is ready, so it cannot be cancelled in the app. Call a person with get_staff.",
+    "served": "It has been served, so it cannot be cancelled.",
+    "cancelled": "It is cancelled already.",
+    "rejected": "It was not accepted, so there is nothing to cancel.",
+}
+
+
+class AskForGift(Args):
+    code: Code
+    reason: str = Field(min_length=2, max_length=300, description="What went wrong, in short")
+
+
+async def ask_for_gift(code: str, reason: str) -> Any:
+    """Ask the staff to give a dish at no charge because something went wrong. They decide."""
+    ctx = _ctx()
+    async with ctx.db.tenant_tx(ctx.tenant_id) as db:
+        item = await _dish(db, ctx.tenant_id, code)
+        try:
+            row = await approvals.ask_for_gift(
+                db,
+                ctx.tenant_id,
+                diner_session_id=ctx.diner_session_id,
+                table_session_id=ctx.table_session_id,
+                item=item,
+                source="assistant",
+                reason=reason,
+            )
+        except AppError as exc:
+            raise ToolProblem(
+                "That cannot be given. Use report_problem, and do not mention a gift."
+            ) from exc
+    ctx.kick_approval(row.id)
+    return {"staff_asked": True}
+
+
+# --- Booking ---------------------------------------------------------------
+
+
+class OfferBooking(Args):
+    party_size: int = Field(ge=1, le=bookings.MAX_PARTY)
+    day: date = Field(description="YYYY-MM-DD, in the restaurant's time")
+    time: Annotated[str, StringConstraints(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")]
+
+
+async def offer_booking(party_size: int, day: date, time: str) -> Any:
+    """Check a day and time and show the guest the booking form for it. It books nothing: the
+    guest types name and number there, and staff confirm."""
+    ctx = _ctx()
+    async with ctx.db.tenant_tx(ctx.tenant_id) as db:
+        tenant = await db.get_one(Tenant, ctx.tenant_id)
+        if not tenant.bookings_enabled:
+            raise ToolProblem("This restaurant takes no bookings here. Use get_staff.")
+        rules = bookings.Rules.of(tenant)
+        hours, minutes = time.split(":")
+        starts_at = bookings.at(rules, day, int(hours) * 60 + int(minutes))
+        why = bookings.check_time(rules, starts_at, datetime.now(UTC))
+        if why:
+            raise ToolProblem(_BOOKING_REFUSED[why])
+        await add_event(
+            db,
+            ctx.tenant_id,
+            ctx.conversation_id,
+            "booking",
+            turn=ctx.turn,
+            slug=tenant.slug,
+            party=party_size,
+            day=day.isoformat(),
+            starts_at=starts_at.isoformat(),
+        )
+    return {
+        "form_shown": True,
+        "large_party": bookings.needs_staff(rules, party_size),
+        "note": "Nothing is booked yet. A table may still turn out to be taken.",
+    }
+
+
+_BOOKING_REFUSED = {
+    "past": "That time has passed or is less than 30 minutes away.",
+    "too_far": f"Bookings open {bookings.DAYS_AHEAD} days ahead.",
+    "closed": "The restaurant takes no bookings at that time. read_policies has the hours.",
+}
+
+
+# --- After staff said yes ---------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Approved:
+    """Which approval is being carried out. Made by the server, like `Ctx`."""
+
+    db: Database
+    tenant_id: uuid.UUID
+    approval_id: uuid.UUID
+
+
+async def _carry_out(action: str, args: Args) -> Any:
+    run = get_runtime(Approved).context
+    why = await approvals.execute(
+        run.db, run.tenant_id, run.approval_id, action, args.model_dump(mode="json")
+    )
+    return {"not_done_because": why}
+
+
+class CancelAcceptedOrder(Args):
+    order_id: uuid.UUID
+
+
+async def cancel_accepted_order(order_id: uuid.UUID) -> Any:
+    """Cancel an order that staff have accepted."""
+    return await _carry_out(approvals.CANCEL, CancelAcceptedOrder(order_id=order_id))
+
+
+class GiveItem(Args):
+    menu_item_id: uuid.UUID
+    price_paise: int = Field(ge=0)
+
+
+async def give_item(menu_item_id: uuid.UUID, price_paise: int) -> Any:
+    """Send one dish to the table at no charge."""
+    return await _carry_out(
+        approvals.GIFT, GiveItem(menu_item_id=menu_item_id, price_paise=price_paise)
+    )
+
+
 def _tool(function: Callable[..., Any], args: type[Args] = Args) -> BaseTool:
     return StructuredTool.from_function(
         coroutine=function, name=function.__name__, description=function.__doc__, args_schema=args
@@ -429,6 +593,9 @@ USE_OFFER = _tool(use_offer, OneDish)
 MY_ORDERS = _tool(my_orders)
 REPORT_PROBLEM = _tool(report_problem, ReportProblem)
 GET_STAFF = _tool(get_staff, GetStaff)
+ASK_TO_CANCEL = _tool(ask_to_cancel, AskToCancel)
+ASK_FOR_GIFT = _tool(ask_for_gift, AskForGift)
+OFFER_BOOKING = _tool(offer_booking, OfferBooking)
 
 # Which tools each skill may use. The graph refuses any other call.
 SKILLS: dict[str, tuple[BaseTool, ...]] = {
@@ -436,11 +603,19 @@ SKILLS: dict[str, tuple[BaseTool, ...]] = {
     "order": (
         SEARCH_MENU, SHOW_DISHES, SEE_CART, SET_QUANTITY, LIST_OFFERS, USE_OFFER, GET_STAFF,
     ),
-    "support": (MY_ORDERS, REPORT_PROBLEM, GET_STAFF),
+    "support": (MY_ORDERS, ASK_TO_CANCEL, REPORT_PROBLEM, ASK_FOR_GIFT, SEARCH_MENU, GET_STAFF),
+    "booking": (OFFER_BOOKING, READ_POLICIES, GET_STAFF),
 }  # fmt: skip
 
+# Used only by `approval_flow.py`, after staff said yes. No skill has them, so the model cannot
+# even name them.
+APPROVED_ONLY = (
+    _tool(cancel_accepted_order, CancelAcceptedOrder),
+    _tool(give_item, GiveItem),
+)
+
 # Reads, and changes the guest can make with a tap and undo with another: the draft cart,
-# cards on the guest's own screen, calling a person.
+# cards on the guest's own screen, calling a person, asking staff to decide something.
 SAFE = frozenset(
     {
         "search_menu",
@@ -454,7 +629,10 @@ SAFE = frozenset(
         "my_orders",
         "report_problem",
         "get_staff",
+        "ask_to_cancel",
+        "ask_for_gift",
+        "offer_booking",
     }
 )
 # Changes that staff must approve first.
-RISKY: frozenset[str] = frozenset()
+RISKY = frozenset({"cancel_accepted_order", "give_item"})

@@ -6,7 +6,7 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import Connection, insert, select, text
+from sqlalchemy import Connection, insert, select, text, update
 
 from app.models import (
     DiningTable,
@@ -161,6 +161,16 @@ def seed_offers(conn: Connection, tenant_id: uuid.UUID) -> None:
                 "category_id": sweets,
             },
         ],
+    )
+
+
+def seed_services(conn: Connection, tenant_id: uuid.UUID) -> None:
+    """Switches on what a new restaurant has off: bookings, and a dish as an apology."""
+    set_tenant(conn, tenant_id)
+    conn.execute(
+        update(Tenant)
+        .where(Tenant.id == tenant_id)
+        .values(bookings_enabled=True, goodwill_limit_paise=25000)
     )
 
 

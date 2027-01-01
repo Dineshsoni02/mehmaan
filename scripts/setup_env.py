@@ -6,6 +6,7 @@ An existing .env is never overwritten: only missing names are added.
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import os
 import secrets
@@ -54,6 +55,8 @@ def main() -> None:
         # What the API and worker use. Row-level security applies to it.
         "DATABASE_URL": f"postgresql://mehmaan_app:{app}@{host}/{db_name}",
         "TABLE_TOKEN_KEY": secrets.token_hex(32),
+        # Encrypts names and phone numbers of bookings.
+        "DATA_KEY": base64.urlsafe_b64encode(secrets.token_bytes(32)).decode(),
         "WEB_ORIGIN": f"http://localhost:{web_port}",
         "API_INTERNAL_URL": f"http://127.0.0.1:{api_port}",
         "COOKIE_SECURE": "false",

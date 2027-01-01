@@ -9,6 +9,8 @@ from ipaddress import IPv4Network, IPv6Network, ip_network
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from app.private import Vault
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=None, extra="ignore")
@@ -36,6 +38,11 @@ class Settings(BaseSettings):
     # Chats, with everything the assistant remembers of them, are deleted after this many
     # days. A chat may hold something personal, so there is no "for ever".
     retain_chat_days: int = Field(default=30, ge=1, le=365)
+
+    # Encrypts names and phone numbers of bookings. Losing it makes them unreadable.
+    data_key: SecretStr
+    # Bookings, with name and number, are deleted this many days after the visit.
+    retain_bookings_days: int = Field(default=90, ge=1, le=365)
 
     # --- Assistant. Without a key it is off and everything else works. ---
     anthropic_api_key: SecretStr | None = None
@@ -73,6 +80,8 @@ class Settings(BaseSettings):
     rate_login_ip_per_min: int = Field(default=20, ge=1)
     rate_login_user_per_min: int = Field(default=6, ge=1)
     rate_scan_ip_per_min: int = Field(default=60, ge=1)
+    rate_booking_ip_per_min: int = Field(default=6, ge=1)
+    rate_booking_read_ip_per_min: int = Field(default=120, ge=1)
 
     @field_validator("anthropic_api_key")
     @classmethod
@@ -88,6 +97,12 @@ class Settings(BaseSettings):
     @property
     def proxies(self) -> tuple[IPv4Network | IPv6Network, ...]:
         return tuple(ip_network(p.strip()) for p in self.trusted_proxies.split(",") if p.strip())
+
+    @field_validator("data_key")
+    @classmethod
+    def _usable_keys(cls, value: SecretStr) -> SecretStr:
+        Vault(value.get_secret_value())  # raises ValueError if it is not a key
+        return value
 
     @field_validator("trusted_proxies")
     @classmethod

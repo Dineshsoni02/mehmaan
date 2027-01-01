@@ -32,6 +32,7 @@ const paths = {
   chat: "M4 5h16v11H11l-5 4v-4H4zM8.5 10.500h.1M12 10.500h.1M15.5 10.500h.1",
   send: "M4 12L20 5l-5 15-4-6zM11 14l4-4",
   tag: "M4 4h8l8 8-8 8-8-8zM8.500 8.500h.1",
+  calendar: "M4 6h16v14H4zM4 10h16M8 3v5M16 3v5M8 14h3M13 14h3M8 17h3",
   trash: "M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13M10.500 11v5M13.500 11v5",
 } as const;
 

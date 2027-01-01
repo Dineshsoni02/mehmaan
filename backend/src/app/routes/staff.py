@@ -73,6 +73,7 @@ class MeOut(BaseModel):
     role: str
     restaurant_en: str
     restaurant_hi: str
+    slug: str  # for the booking link
     timezone: str
     session_expires_at: datetime
 
@@ -152,6 +153,7 @@ def me_out(user: StaffUser, tenant: Tenant, session: StaffSession) -> MeOut:
         role=user.role,
         restaurant_en=tenant.name_en,
         restaurant_hi=tenant.name_hi or tenant.name_en,
+        slug=tenant.slug,
         timezone=tenant.timezone,
         session_expires_at=session.expires_at,
     )

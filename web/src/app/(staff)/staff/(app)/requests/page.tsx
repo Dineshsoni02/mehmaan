@@ -8,10 +8,11 @@ import { useLang } from "@/lib/i18n";
 import type { Ticket } from "@/lib/schemas";
 import { errorText } from "@/lib/strings";
 import { useBoard } from "../live-board";
+import { ApprovalCard } from "./approvals";
 
 export default function RequestsPage() {
   const { t } = useLang();
-  const { orders, tickets, now, error, retry } = useBoard();
+  const { orders, tickets, approvals, now, error, retry } = useBoard();
   if (!orders) {
     return error ? (
       <Blank icon="offline" text={errorText(t, error)} action={<Button onClick={retry}>{t.retry}</Button>} />
@@ -23,21 +24,37 @@ export default function RequestsPage() {
   }
   const open = tickets.filter((x) => !x.closed_at);
   const closed = tickets.filter((x) => x.closed_at);
+  const asked = approvals.filter((x) => x.status === "pending");
+  const answered = approvals.filter((x) => x.status !== "pending");
   return (
     <main className="mx-auto max-w-3xl px-4 py-4">
       <h1 className="display pb-4 text-xl">{t.requests}</h1>
-      {open.length === 0 && <Blank icon="check" text={t.requestNone} />}
+      {open.length + asked.length === 0 && <Blank icon="check" text={t.requestNone} />}
       <ul className="flex flex-col gap-3">
+        {asked.map((approval) => (
+          <ApprovalCard key={approval.id} approval={approval} now={now} onChanged={retry} />
+        ))}
         {open.map((ticket) => (
           <TicketCard key={ticket.id} ticket={ticket} now={now} onClosed={retry} />
         ))}
       </ul>
-      {closed.length > 0 && (
+      {closed.length + answered.length > 0 && (
         <section aria-labelledby="dealt-with" className="pt-8">
           <h2 id="dealt-with" className="pb-2 font-semibold">
             {t.requestDealtWith}
           </h2>
           <ul className="divide-y divide-line text-sm text-muted">
+            {answered.map((a) => (
+              <li key={a.id} className="flex gap-3 py-2">
+                <Icon name={a.status === "executed" ? "check" : "close"} size={18} className="shrink-0" />
+                <span>
+                  {t.table(a.table)}, {a.action === "give_item" ? t.approvalGift : t.approvalCancel}:{" "}
+                  {t.approvalEnded[a.status]}
+                  {a.outcome && ` ${t.approvalWhy[a.outcome] ?? ""}`}
+                  {a.decided_by && ` (${a.decided_by})`}
+                </span>
+              </li>
+            ))}
             {closed.map((ticket) => (
               <li key={ticket.id} className="flex gap-3 py-2">
                 <Icon name="check" size={18} className="shrink-0" />

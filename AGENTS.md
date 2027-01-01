@@ -10,8 +10,10 @@
 - **Tenants:** open transactions only with `Database.tenant_tx`. Every new table with restaurant data has `tenant_id`, foreign keys that include it, and `protect()` in its migration. Tests read the table and endpoint lists from the app and fail if one is missed.
 - **Changing requests** go through `StaffTx` or `DinerTx`, and answer with `tx.reply()`, which stores the answer for the idempotency key. Anything else breaks safe retries.
 - **Order states** change only through `move()` in `orders.py`. It checks the transition, writes the history, puts stock back and sends the live event, all in one transaction.
-- **Lock order:** cart, table visit, order, menu items by id, tenant counter. Another order can deadlock.
+- **Lock order:** cart, table visit, order, approval, menu items by id, tenant counter. Another order can deadlock.
 - **Assistant:** the model proposes, code decides. A new tool goes into `SAFE` or `RISKY` in `app/ai/tools.py`, takes no price, table or restaurant, and never pauses. Tests use `tests/fake_brain.py`; never report its answers as quality.
+- **Risky actions:** only through `approvals.py`. The action goes into a tool in `APPROVED_ONLY`, never into a skill. No model call and no pause inside it.
+- **Personal data** is sealed with `Vault` and never goes into events, logs, the audit log or `tx.reply()`.
 - **Live events** only say that something changed. Screens read the list again.
 - **Text:** every string is in `web/src/lib/strings.ts`, in English and Hindi.
 - **Colour:** use the roles in `web/src/app/globals.css`. `haldi` means "add this"; `chilli` means a person must act now.

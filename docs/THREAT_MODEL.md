@@ -19,6 +19,11 @@
 | Listening after sign-out | Each beat checks the session | `test_streams_end_when_the_session_does` |
 | Using up connections | 6 streams per session | `test_open_streams_are_limited_per_session` |
 | Injected scripts | React escapes text; strict Content-Security-Policy; model text is never read as markup | X-SEC-04 |
+| An action nobody approved, a changed one, or one done twice | Approval row with fingerprint, compare-and-set, one transaction | X-APR-01 to 07, trajcheck |
+| A member of staff giving dishes away | Limit per visit set by the owner; who approved is in the audit log | X-APR-06 |
+| Blocking all tables with false bookings | 3 open bookings per number, 6 attempts a minute per address; staff can decline | `test_limits_per_phone_and_per_address` |
+| Guessing the link to a booking | 256-bit secret, stored as a hash; the page shows no name or number | `test_the_guests_own_link` |
+| Stolen names and numbers | Encrypted with `DATA_KEY`, which is not in the database | `test_names_and_numbers_are_stored_encrypted` |
 | Secrets in git | `.env` is ignored, gitleaks before commit and in CI | X-SEC-05 |
 
 ## Known gaps
@@ -26,6 +31,7 @@
 - `X-Forwarded-For` is ignored unless the request comes from `TRUSTED_PROXIES`. Without that setting all visitors count as one address, which the loose limit per address allows for.
 - Anyone who scans a table's code during a visit sees that table's orders.
 - Rate limits are per API process.
+- Someone with many phone numbers and addresses can still fill the booking page. There is no check that a number is real, because that needs a paid provider.
 - Nobody has attacked the assistant with a real model behind it. The tests play a model that has already been talked into misbehaving, and check that the code stops it.
 
 ## OWASP Top 10 for LLM applications
@@ -37,7 +43,7 @@
 | Supply chain | Versions and hashes locked; the search model pinned by commit and hash; `make audit` | CI |
 | Poisoned data | Only the owner can write the menu and house texts | `test_management.py` |
 | Output handling | Shown as text only | X-SEC-04 |
-| Too much agency | The assistant can only fill a cart; a tap sends it. A skill cannot call another skill's tools | M-AGT-01, `test_every_tool_is_either_risky_or_safe` |
+| Too much agency | The assistant can only fill a cart, which a tap sends, and ask staff. The risky actions are in no skill. A skill cannot call another skill's tools | M-AGT-01, M-AGT-08, `test_every_tool_is_either_risky_or_safe` |
 | Leaked system prompt | It contains nothing secret | M-INJ-04 |
 | Vector weaknesses | Vectors belong to a restaurant and have row-level security | X-TEN-01 |
 | Misinformation | Prices, totals, offers and allergens come from code. Other claims about food can still be wrong | M-AGT-03, 05, 06, 09 |

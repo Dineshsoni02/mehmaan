@@ -243,6 +243,8 @@ class SettingsBody(Strict):
     accept_timeout_s: int = Field(ge=60, le=3600, strict=True)
     flag_items: int = Field(ge=1, le=500, strict=True)
     flag_value_paise: int = Field(ge=100, le=100_000_000, strict=True)
+    approval_timeout_s: int = Field(ge=60, le=3600, strict=True)
+    goodwill_limit_paise: int = Field(ge=0, le=1_000_000, strict=True)
 
 
 @router.get("/settings")
@@ -253,6 +255,8 @@ async def read_settings(tx: StaffTx) -> SettingsBody:
         accept_timeout_s=tenant.accept_timeout_s,
         flag_items=tenant.flag_items,
         flag_value_paise=tenant.flag_value_paise,
+        approval_timeout_s=tenant.approval_timeout_s,
+        goodwill_limit_paise=tenant.goodwill_limit_paise,
     )
 
 

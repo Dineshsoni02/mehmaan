@@ -13,7 +13,7 @@ flowchart LR
 
 - **Web** (`web/`): Next.js. Renders the diner's first page with data in it, and passes `/api/*` on to the API, so the browser sees one origin.
 - **API** (`backend/src/app`): all rules live here. Holds no state that matters; it can restart at any time.
-- **Worker** (`python -m app.worker`): closes unanswered orders each second, tidies old rows each minute. Two at once are harmless.
+- **Worker** (`python -m app.worker`): closes unanswered orders and requests each second, tidies old rows each minute. Two at once are harmless.
 - **Postgres:** the only store. Also carries live notifications.
 
 ## Tenants
@@ -48,6 +48,28 @@ stateDiagram-v2
 
 The reason for closing is stored with the order, so the diner can be told whether staff refused or nobody answered. Portions go back on the menu only if cooking had not started.
 
+## Actions that staff must approve
+
+Cancelling an order that staff have accepted, and a dish at no charge.
+
+```mermaid
+flowchart LR
+  Q[guest taps or asks the assistant] --> V[(approvals row: arguments, fingerprint, expiry)]
+  V --> C[check] --> I[ask: waits]
+  I -- approved --> R[recheck] -- still right --> E[execute] --> T[tell the guest]
+  I -- rejected or expired --> T
+  R -- changed --> T
+```
+
+- The row decides. Staff's answer is a compare-and-set on it, so of two people at once one wins and the other is told.
+- The graph (`app/approval_flow.py`) saves its steps in Postgres. After a restart, a sweep finds decided rows that are not finished and goes on from the saved step.
+- `execute` locks the order, checks the fingerprint and the world again, acts, and marks the row as done, in one transaction. Running it again does nothing.
+- No model is in this graph, so nothing can change between the yes and the action.
+
+## Bookings
+
+A public page without a session. The link to a booking is derived from the request's own key, so sending twice gives the same booking, and only a hash of it is stored. The smallest free table that fits is held. Two bookings can never overlap on a table: the database has an exclusion constraint on table and time. Times are stored in UTC and shown in the restaurant's time zone.
+
 ## Live updates
 
 Server-sent events. Each restaurant has a counter that is raised inside the transaction that makes the change, so numbers have no gaps and appear in order. An event says only what kind of thing changed and which order.
@@ -59,10 +81,11 @@ The stream sends a beat every 5 seconds. A screen that hears nothing for 12 seco
 ```mermaid
 flowchart LR
   B[begin] --> R{route}
-  R --> S[menu / order / support]
+  R --> S[menu / order / support / booking]
   S <--> T[tools]
   R --> P[call a person]
   R --> O[off topic]
+  T -- staff were asked --> C
   S --> C[close]
   P --> C
   O --> C

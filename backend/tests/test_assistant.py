@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 
 from app.ai.model import Ask
-from app.ai.tools import RISKY, SAFE, SKILLS, schema_of
+from app.ai.tools import APPROVED_ONLY, RISKY, SAFE, SKILLS, schema_of
 from chatting import post, say, until_done
 from fake_brain import ScriptedBrain, Step, calls, results, route
 from restaurant import Browser, Restaurant, fill, make_offer, order
@@ -37,7 +37,9 @@ async def cart(diner: Browser) -> dict[str, int]:
 
 def test_every_tool_is_either_risky_or_safe() -> None:
     """A tool in neither list would really run in a trajcheck recording, unnoticed."""
-    tools = {t.name for skill in SKILLS.values() for t in skill}
+    in_skills = {t.name for skill in SKILLS.values() for t in skill}
+    tools = in_skills | {t.name for t in APPROVED_ONLY}
+    assert not in_skills & RISKY, "no skill may hold a risky tool"
     assert not SAFE & RISKY
     assert tools - SAFE - RISKY == set(), "add the new tool to SAFE or RISKY in tools.py"
     assert (SAFE | RISKY) - tools == set(), "these names belong to no tool"
@@ -388,12 +390,12 @@ async def test_M_AGT_11_a_person_right_away(rest: Restaurant, brain: ScriptedBra
     answer = await say(diner, "I want to talk to a person")
     assert answer.text == "I have told the staff. Someone will come to your table."
     assert brain.asked_as("agent") == [], "no second model call before a person is called"
-    [ticket] = (await staff.get("/api/staff/tickets")).json()
+    [ticket] = (await staff.get("/api/staff/inbox")).json()["tickets"]
     assert (ticket["kind"], ticket["table"]) == ("person", "7")
     # In the middle of an order too, and asking twice rings once.
     brain.will(route("order"), calls(("get_staff", {"reason": "wants the manager"})))
     await say(diner, "get me the manager")
-    assert len((await staff.get("/api/staff/tickets")).json()) == 1
+    assert len((await staff.get("/api/staff/inbox")).json()["tickets"]) == 1
 
 
 async def test_the_person_button_needs_no_model(rest: Restaurant, brain: ScriptedBrain) -> None:
@@ -402,7 +404,7 @@ async def test_the_person_button_needs_no_model(rest: Restaurant, brain: Scripte
     again = await diner.post("/api/diner/chat/person")
     assert [first.json()["new"], again.json()["new"]] == [True, False]
     assert brain.asked == []
-    [ticket] = (await staff.get("/api/staff/tickets")).json()
+    [ticket] = (await staff.get("/api/staff/inbox")).json()["tickets"]
     for _ in range(2):
         done = await staff.post(f"/api/staff/tickets/{ticket['id']}/close")
         assert done.status_code == 200

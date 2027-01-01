@@ -8,6 +8,7 @@ import { Settings } from "@/lib/schemas";
 import { errorText } from "@/lib/strings";
 import { useMe, useResource } from "../shell";
 import { AssistantSwitch, HouseInfo } from "./assistant";
+import { BookingSettings } from "./bookings";
 
 export default function SettingsPage() {
   const { t } = useLang();
@@ -47,6 +48,8 @@ export default function SettingsPage() {
                   accept_timeout_s: Number(form.get("minutes")) * 60,
                   flag_items: Number(form.get("items")),
                   flag_value_paise: Number(form.get("value")) * 100,
+                  approval_timeout_s: Number(form.get("decide")) * 60,
+                  goodwill_limit_paise: Number(form.get("goodwill")) * 100,
                 },
                 schema: Settings,
               }),
@@ -72,6 +75,16 @@ export default function SettingsPage() {
               <input {...p} name="value" type="number" min={1} max={1000000} required defaultValue={Math.round(now.flag_value_paise / 100)} className={inputClass} />
             )}
           </Field>
+          <Field label={t.decideLabel} hint={t.decideHint}>
+            {(p) => (
+              <input {...p} name="decide" type="number" min={1} max={60} required defaultValue={Math.round(now.approval_timeout_s / 60)} className={inputClass} />
+            )}
+          </Field>
+          <Field label={t.goodwillLabel} hint={t.goodwillHint}>
+            {(p) => (
+              <input {...p} name="goodwill" type="number" min={0} max={10000} required defaultValue={Math.round(now.goodwill_limit_paise / 100)} className={inputClass} />
+            )}
+          </Field>
           {error !== null && <Notice tone="alert">{errorText(t, error)}</Notice>}
           {owner && (
             <Button type="submit" look="primary" busy={busy}>
@@ -80,6 +93,7 @@ export default function SettingsPage() {
           )}
         </fieldset>
       </form>
+      <BookingSettings owner={owner} />
       <HouseInfo owner={owner} />
     </main>
   );

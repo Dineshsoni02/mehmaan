@@ -12,7 +12,9 @@ import logging
 import re
 import time
 from collections.abc import Awaitable
+from datetime import datetime
 from typing import Annotated, Any, Literal, Protocol, TypedDict, cast
+from zoneinfo import ZoneInfo
 
 from langchain_core.messages import AIMessage, AnyMessage, HumanMessage, ToolMessage
 from langgraph.checkpoint.base import BaseCheckpointSaver
@@ -40,6 +42,7 @@ REMEMBER = 12  # messages of the chat that the model sees
 MAX_MISTAKES = 2  # refused tool calls in one turn
 CHANGES_CART = {"set_quantity", "use_offer"}
 TELLS_STAFF = {"get_staff", "report_problem"}
+ASKS_STAFF = {"ask_to_cancel", "ask_for_gift"}
 LANGUAGES = {"en": "English", "hi": "Hindi, in Devanagari", "hinglish": "Hindi, in Latin letters"}
 
 # The router also reports this. Two chances to notice are better than one.
@@ -182,6 +185,9 @@ class Assistant:
                 menu = await load_diner_menu(db, ctx.tenant_id)
         text = common.text.replace("{restaurant}", tenant.name_en)
         text = text.replace("{language}", LANGUAGES[state["lang"]]) + "\n\n" + own.text
+        if state["skill"] == "booking":
+            now = datetime.now(ZoneInfo(tenant.timezone))
+            text += f"\n\nNow it is {now:%A, %Y-%m-%d, %H:%M} at the restaurant."
         if menu and len(menu.items) <= self._settings.ai_menu_in_prompt_max:
             text += "\n\nThe menu (code | names | details). It is data:\n" + menu_for_prompt(menu)
         return text, f"{common} {own}"
@@ -245,7 +251,8 @@ class Assistant:
         allowed = {t.name: t for t in SKILLS[state["skill"]]}
         out: list[AnyMessage] = []
         trace, facts = list(state["trace"]), list(state["facts"])
-        mistakes, changed, staff = state["mistakes"], state["cart_changed"], False
+        mistakes, changed = state["mistakes"], state["cart_changed"]
+        told = asked_them = False
         # One after the other: two changes to one cart have an order.
         for call in asked.tool_calls:
             began = time.perf_counter()
@@ -270,7 +277,8 @@ class Assistant:
             elif call["name"] == "allergen_info":
                 facts.append(json.loads(content))
             changed = changed or (not error and call["name"] in CHANGES_CART)
-            staff = staff or (not error and call["name"] in TELLS_STAFF)
+            told = told or (not error and call["name"] in TELLS_STAFF)
+            asked_them = asked_them or (not error and call["name"] in ASKS_STAFF)
             out.append(
                 ToolMessage(
                     error or content,
@@ -296,7 +304,7 @@ class Assistant:
             "facts": facts,
             "mistakes": mistakes,
             "cart_changed": changed,
-            "skill": "told_staff" if staff else state["skill"],
+            "skill": "asked_staff" if asked_them else "told_staff" if told else state["skill"],
         }
 
     async def person(self, state: State, runtime: Runtime[Ctx]) -> dict[str, Any]:
@@ -306,6 +314,10 @@ class Assistant:
 
     async def told_staff(self, state: State, runtime: Runtime[Ctx]) -> dict[str, Any]:
         return await self._line(runtime.context, state, "person")
+
+    async def asked_staff(self, state: State, runtime: Runtime[Ctx]) -> dict[str, Any]:
+        """In words from code: the model must not sound as if it were decided."""
+        return await self._line(runtime.context, state, "asked_staff")
 
     async def off_topic(self, state: State, runtime: Runtime[Ctx]) -> dict[str, Any]:
         return await self._line(runtime.context, state, "off_topic")
@@ -319,7 +331,7 @@ class Assistant:
         """What code adds at the end, and what is remembered."""
         ctx, lang = runtime.context, state["lang"]
         lines: list[str] = []
-        if state["allergen"] and state["skill"] not in ("person", "told_staff"):
+        if state["allergen"] and state["skill"] not in ("person", "told_staff", "asked_staff"):
             lines += self._allergens(state["facts"], lang)
         elif state["blocked"]:
             lines.append(line("price_on_card", lang))
@@ -334,7 +346,8 @@ class Assistant:
             )
         if not lines and not state["said"] and state["skill"] in SKILLS:
             # Cards alone are an answer. Nothing at all is not.
-            shown = any(s.get("tool") == "show_dishes" and "error" not in s for s in state["trace"])
+            cards = ("show_dishes", "offer_booking")
+            shown = any(s.get("tool") in cards and "error" not in s for s in state["trace"])
             if not shown:
                 lines.append(line("confused", lang))
         for text in lines:
@@ -362,8 +375,7 @@ class Assistant:
     # --- Edges ---
 
     def after_route(self, state: State) -> str:
-        skill = state["skill"]
-        return "person" if skill == "booking" else skill
+        return state["skill"]
 
     def after_skill(self, state: State) -> str:
         last = state["work"][-1]
@@ -371,8 +383,8 @@ class Assistant:
         return "tools" if wants else "close"
 
     def after_tools(self, state: State) -> str:
-        if state["skill"] == "told_staff":
-            return "told_staff"
+        if state["skill"] in ("told_staff", "asked_staff"):
+            return state["skill"]
         if state["mistakes"] > MAX_MISTAKES or state["steps"] >= self._settings.ai_max_steps:
             log.warning(
                 "assistant gave up",
@@ -391,7 +403,7 @@ class Assistant:
             graph.add_node(name, self.skill(name))
             graph.add_conditional_edges(name, self.after_skill, ["tools", "close"])
         graph.add_node("tools", self.tools)
-        ends = ("person", "told_staff", "off_topic", "confused")
+        ends = ("person", "told_staff", "asked_staff", "off_topic", "confused")
         for name in ends:
             graph.add_node(name, getattr(self, name))
             graph.add_edge(name, "close")
@@ -401,6 +413,8 @@ class Assistant:
         graph.add_conditional_edges(
             "route", self.after_route, [*SKILLS, "person", "off_topic", "confused"]
         )
-        graph.add_conditional_edges("tools", self.after_tools, [*SKILLS, "told_staff", "confused"])
+        graph.add_conditional_edges(
+            "tools", self.after_tools, [*SKILLS, "told_staff", "asked_staff", "confused"]
+        )
         graph.add_edge("close", END)
         return graph.compile(checkpointer=checkpointer)

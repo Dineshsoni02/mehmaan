@@ -1,4 +1,4 @@
-import { add, closeSheet, createRestaurant, device, PHONE, scan, sendOrder, signIn, TABLET, test, TABLET_TALL } from "./helpers";
+import { add, BOOKS, bookTable, closeSheet, createRestaurant, device, PHONE, scan, sendOrder, signIn, TABLET, test, TABLET_TALL } from "./helpers";
 
 /** Pictures for a person to look at. Not a test: run with SHOTS=1, see `make shots`. */
 test.skip(!process.env.SHOTS, "only for taking pictures");
@@ -129,6 +129,59 @@ for (const [scheme, lang] of [["light", "en"], ["dark", "hi"]] as const) {
       await tablet.waitForTimeout(600);
       await tablet.screenshot({ path: `${dir}/staff-offer-form.png` });
     }
+  });
+}
+
+for (const [scheme, lang] of [["light", "en"], ["dark", "hi"]] as const) {
+  test(`decisions ${scheme}`, async ({ browser }) => {
+    const hi = lang === "hi";
+    const r = await createRestaurant({ ...BOOKS, goodwill_limit_paise: 25000 });
+    const phone = await device(browser, { width: 390, height: 844 }, { colorScheme: scheme, deviceScaleFactor: 2 });
+    const shot = async (page: typeof phone, name: string) => {
+      await page.waitForTimeout(900);
+      await page.screenshot({ path: `${dir}/${name}-${scheme}.png`, fullPage: page !== phone });
+    };
+    await phone.goto(`/book/${r.slug}`);
+    if (hi) await phone.getByRole("button", { name: /Show in Hindi/ }).click();
+    await shot(phone, "book");
+    await bookTable(phone, "Asha Test");
+    await shot(phone, "booking");
+    const tablet = await device(browser, TABLET);
+    await signIn(tablet, r, "owner");
+    await phone.goto(`/book/${r.slug}`);
+    await bookTable(phone, "Ravi Example");
+    await scan(phone, r, "7");
+    await phone.getByRole("button", { name: hi ? /कुल्फ़ी.*जोड़ें/ : "Add Kulfi" }).first().click();
+    await phone.getByRole("button", { name: hi ? /^ऑर्डर देखें/ : /^View order/ }).click();
+    await phone.getByRole("button", { name: hi ? /^ऑर्डर भेजें/ : /^Send order/ }).click();
+    await tablet.getByRole("button", { name: "Accept: Table 7" }).click();
+    await phone.getByRole("button", { name: hi ? "रद्द करने के लिए पूछें" : "Ask to cancel" }).click();
+    await shot(phone, "ask-to-cancel");
+    await phone.getByRole("button", { name: hi ? "स्टाफ़ से पूछें" : "Ask staff" }).click();
+    await shot(phone, "asked-to-cancel");
+    await closeSheet(phone, hi ? "बंद करें" : "Close");
+    await phone.getByRole("button", { name: hi ? "पूछें" : "Ask", exact: true }).click();
+    for (const text of [hi ? "मुझे टेबल बुक करनी है" : "A table for four tomorrow", "My soup was cold, a kulfi instead?"]) {
+      await phone.getByRole("dialog").getByRole("textbox").fill(text);
+      await phone.keyboard.press("Enter");
+      await phone.waitForTimeout(1500);
+    }
+    await tablet.context().addCookies([
+      { name: "mh_staff_theme", value: scheme, url: tablet.url() },
+      { name: "mh_staff_lang", value: lang, url: tablet.url() },
+    ]);
+    await tablet.goto("/staff/requests");
+    await tablet.getByRole("listitem").first().waitFor();
+    await shot(tablet, "staff-approvals");
+    await tablet.getByRole("button", { name: hi ? /^डिश भेजें/ : /^Send the dish/ }).click();
+    await phone.waitForTimeout(2500);
+    await shot(phone, "chat-answers");
+    await tablet.goto("/staff/bookings");
+    await tablet.getByRole("button", { name: hi ? /^पक्का करें/ : /^Confirm/ }).first().click();
+    await shot(tablet, "staff-bookings");
+    await tablet.goto("/staff/settings");
+    await tablet.waitForLoadState("networkidle");
+    await shot(tablet, "staff-settings-all");
   });
 }
 

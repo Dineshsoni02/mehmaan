@@ -4,7 +4,7 @@ Ordering by QR code for restaurants. Diners scan the code on their table, browse
 
 Everything here is made up: the restaurant "Imli Lantern", its menu and its accounts.
 
-Status: milestones M0 to M3 of the plan. Ordering works completely without AI. With an API key, an assistant helps to choose and fills the cart; the guest still sends the order with a tap. How well it does that with a real model has **not been measured** (`docs/EVALS.md`). Progress and test results are in `docs/reports/`.
+Status: milestones M0 to M4 of the plan. Ordering works completely without AI. Guests can ask to cancel an accepted order, and staff decide. Tables can be booked on a public page, and staff confirm. With an API key, an assistant helps to choose and fills the cart; the guest still sends the order with a tap. How well it does that with a real model has **not been measured** (`docs/EVALS.md`). Progress and test results are in `docs/reports/`.
 
 ## Run it
 
@@ -17,6 +17,8 @@ make stop     # stops the database container; the data stays
 ```
 
 **As a diner:** `make links` prints one link per table. Open one, as if you had scanned the code.
+
+**To book a table:** <http://localhost:3010/book/imli-lantern>. Staff confirm under "Bookings".
 
 **As staff:** open <http://localhost:3010/staff/login>.
 

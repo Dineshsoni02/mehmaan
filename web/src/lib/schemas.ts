@@ -65,6 +65,7 @@ export const Me = z.object({
   role: z.enum(["owner", "staff"]),
   restaurant_en: z.string(),
   restaurant_hi: z.string(),
+  slug: z.string(),
   timezone: z.string(),
   session_expires_at: z.string(),
 });
@@ -164,7 +165,17 @@ export const Order = z.object({
   state_changed_at: z.string(),
 });
 
-export const DinerOrder = Order.extend({ mine: z.boolean() });
+export const DinerOrder = Order.extend({
+  mine: z.boolean(),
+  gift: z.boolean(),
+  /** The wish to cancel an order that staff had accepted, and how it went. */
+  cancel_request: z
+    .object({
+      status: z.enum(["pending", "approved", "executed", "rejected", "expired", "stopped"]),
+      outcome: z.string().nullable(),
+    })
+    .nullable(),
+});
 export const DinerOrders = z.object({
   orders: z.array(DinerOrder),
   table_total_paise: paise,
@@ -185,6 +196,8 @@ export const Settings = z.object({
   accept_timeout_s: z.int(),
   flag_items: z.int(),
   flag_value_paise: paise,
+  approval_timeout_s: z.int(),
+  goodwill_limit_paise: paise,
 });
 
 export type Option = z.infer<typeof Option>;
@@ -247,6 +260,82 @@ export const Ticket = z.object({
   closed_at: z.string().nullable(),
 });
 
+export const Approval = z.object({
+  id: z.uuid(),
+  action: z.enum(["cancel_accepted_order", "give_item"]),
+  args_hash: z.string(),
+  status: z.enum(["pending", "approved", "executed", "rejected", "expired", "stopped"]),
+  outcome: z.string().nullable(),
+  table: z.string(),
+  reason: z.string(),
+  source: z.enum(["tap", "assistant"]),
+  created_at: z.string(),
+  expires_at: z.string(),
+  decided_by: z.string().nullable(),
+  order: Order.nullable(),
+  dish_en: z.string().nullable(),
+  dish_hi: z.string().nullable(),
+  price_paise: paise.nullable(),
+  chat: z.array(z.object({ who: z.enum(["guest", "assistant"]), text: z.string() })),
+});
+
+export const Inbox = z.object({
+  approvals: z.array(Approval),
+  tickets: z.array(Ticket),
+  bookings_waiting: z.int(),
+});
+
+export const BookingRules = z.object({
+  restaurant_en: z.string(),
+  restaurant_hi: z.string(),
+  enabled: z.boolean(),
+  timezone: z.string(),
+  today: z.string(),
+  days_ahead: z.int(),
+  opens_min: z.int(),
+  closes_min: z.int(),
+  closed_weekdays: z.array(z.int()),
+  max_party: z.int(),
+  stay_min: z.int(),
+  retain_days: z.int(),
+});
+
+export const Slots = z.object({
+  timezone: z.string(),
+  slots: z.array(z.object({ starts_at: z.string(), free: z.boolean() })),
+});
+
+const BookingStatus = z.enum(["requested", "confirmed", "declined", "cancelled", "expired"]);
+
+export const OwnBooking = z.object({
+  restaurant_en: z.string(),
+  restaurant_hi: z.string(),
+  timezone: z.string(),
+  status: BookingStatus,
+  starts_at: z.string(),
+  party_size: z.int(),
+  with_table: z.boolean(),
+});
+
+export const StaffBooking = z.object({
+  id: z.uuid(),
+  status: BookingStatus,
+  starts_at: z.string(),
+  ends_at: z.string(),
+  party_size: z.int(),
+  table: z.string().nullable(),
+  name: z.string(),
+  phone_masked: z.string(),
+  created_at: z.string(),
+});
+export const StaffBookings = z.object({ timezone: z.string(), bookings: z.array(StaffBooking) });
+
+export type Approval = z.infer<typeof Approval>;
+export type Inbox = z.infer<typeof Inbox>;
+export type BookingRules = z.infer<typeof BookingRules>;
+export type Slots = z.infer<typeof Slots>;
+export type OwnBooking = z.infer<typeof OwnBooking>;
+export type StaffBooking = z.infer<typeof StaffBooking>;
 export type Assistant = z.infer<typeof Assistant>;
 export type DinerOffer = z.infer<typeof DinerOffer>;
 export type Offer = z.infer<typeof Offer>;

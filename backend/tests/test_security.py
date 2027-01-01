@@ -185,6 +185,7 @@ async def test_X_SEC_03_a_made_up_client_address_changes_nothing(
         **os.environ,
         "DATABASE_URL": settings.database_url.get_secret_value(),
         "TABLE_TOKEN_KEY": settings.table_token_key.get_secret_value(),
+        "DATA_KEY": settings.data_key.get_secret_value(),
         "WEB_ORIGIN": settings.web_origin,
         "RATE_IP_PER_MIN": "20",
         "TRUSTED_PROXIES": "",

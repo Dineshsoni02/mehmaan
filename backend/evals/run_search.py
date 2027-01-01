@@ -28,7 +28,7 @@ from app.menu import load_diner_menu
 from app.models import MenuItem
 from app.seed import create_tenant, seed_menu
 from app.seed_data import Item
-from conftest import alembic, drop, drop_and_create
+from databases import alembic, drop, drop_and_create
 from evals.menus import grown
 from evals.search_cases import CASES
 

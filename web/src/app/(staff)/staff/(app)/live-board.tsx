@@ -22,7 +22,7 @@ import { api, ApiError } from "@/lib/api";
 import { bell } from "@/lib/bell";
 import { useLang } from "@/lib/i18n";
 import { LiveFeed } from "@/lib/live";
-import { Board, Order, Ticket, type OrderState } from "@/lib/schemas";
+import { Board, Inbox, Order, type Approval, type OrderState, type Ticket } from "@/lib/schemas";
 import { errorText } from "@/lib/strings";
 import { useFeed, useNow } from "@/lib/use-live";
 
@@ -33,12 +33,15 @@ const RING_EVERY_MS = 4000;
 /** "I've seen it" buys this much quiet. An order that still waits then rings again. */
 const QUIET_MS = 60_000;
 
-type LiveBoard = Board & { skew: number; tickets: Ticket[] };
+type LiveBoard = Board & { skew: number; inbox: Inbox };
 type Pending = { to: OrderState; table: string; sent: boolean; timer: ReturnType<typeof setTimeout> };
 type Value = {
   orders: Order[] | null;
   /** What guests want from a person: open ones first. */
   tickets: Ticket[];
+  /** What only a person may decide: open ones first. */
+  approvals: Approval[];
+  bookingsWaiting: number;
   cursor: number;
   error: unknown;
   /** Now, by the server's clock. 0 before the first tick. */
@@ -61,11 +64,11 @@ export function useBoard(): Value {
 }
 
 async function loadBoard(): Promise<LiveBoard> {
-  const [board, tickets] = await Promise.all([
+  const [board, inbox] = await Promise.all([
     api("/api/staff/board", { schema: Board }),
-    api("/api/staff/tickets", { schema: z.array(Ticket) }),
+    api("/api/staff/inbox", { schema: Inbox }),
   ]);
-  return { ...board, tickets, skew: Date.parse(board.now) - Date.now() };
+  return { ...board, inbox, skew: Date.parse(board.now) - Date.now() };
 }
 
 const post = (id: string, to: OrderState, reason?: string) =>
@@ -191,7 +194,9 @@ export function LiveBoardProvider({ children }: { children: ReactNode }) {
 
   const value: Value = {
     orders,
-    tickets: data?.tickets ?? [],
+    tickets: data?.inbox.tickets ?? [],
+    approvals: data?.inbox.approvals ?? [],
+    bookingsWaiting: data?.inbox.bookings_waiting ?? 0,
     cursor: data?.cursor ?? 0,
     error,
     now,
@@ -203,7 +208,10 @@ export function LiveBoardProvider({ children }: { children: ReactNode }) {
         status={status}
         signedOut={error instanceof ApiError && error.status === 401}
         ringing={ringing}
-        tickets={data?.tickets.filter((x) => !x.closed_at) ?? []}
+        requests={[
+          ...(data?.inbox.approvals.filter((x) => x.status === "pending") ?? []),
+          ...(data?.inbox.tickets.filter((x) => !x.closed_at) ?? []),
+        ]}
         onSeen={acknowledge}
       />
     ),
@@ -252,13 +260,13 @@ function Alerts({
   status,
   signedOut,
   ringing,
-  tickets,
+  requests,
   onSeen,
 }: {
   status: "connecting" | "live" | "lost" | "ended";
   signedOut: boolean;
   ringing: Order[];
-  tickets: Ticket[];
+  requests: (Ticket | Approval)[];
   onSeen: () => Promise<void>;
 }) {
   const { t } = useLang();
@@ -287,7 +295,7 @@ function Alerts({
   }, [count, sound]);
 
   // A guest who wants a person is heard once, when they ask.
-  const newest = tickets.map((x) => x.id).sort().join();
+  const newest = requests.map((x) => x.id).sort().join();
   const heard = useRef(newest);
   useEffect(() => {
     const before = heard.current.split(",");
@@ -385,12 +393,12 @@ function Alerts({
           </div>
         </div>
       )}
-      {tickets.length > 0 && !path.startsWith("/staff/requests") && (
+      {requests.length > 0 && !path.startsWith("/staff/requests") && (
         <div role="alert" className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line bg-haldi-soft px-4 py-2">
           <Icon name="hand" size={28} className="shrink-0" />
           <p className="min-w-40 flex-1 text-sm">
-            <strong className="block">{t.requestsOpen(tickets.length)}</strong>
-            {[...new Set(tickets.map((x) => t.table(x.table)))].join(", ")}
+            <strong className="block">{t.requestsOpen(requests.length)}</strong>
+            {[...new Set(requests.map((x) => t.table(x.table)))].join(", ")}
           </p>
           <Link
             href="/staff/requests"

@@ -12,7 +12,10 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.background import BackgroundTask
 
+from app.ai.runner import Runner
+from app.approvals import ask_to_cancel
 from app.deps import (
     DINER_COOKIE,
     DbDep,
@@ -26,14 +29,16 @@ from app.deps import (
 from app.errors import AppError, unauthorized
 from app.events import Hub, last_seq
 from app.menu import MenuOut, load_diner_menu
-from app.models import DinerSession, DiningTable, Order, TableSession, Tenant
+from app.models import Approval, DinerSession, DiningTable, Order, TableSession, Tenant
 from app.order_states import State
 from app.orders import (
     MAX_QUANTITY,
+    CancelRequest,
     CartOut,
     DinerOrderOut,
     cancel_by_diner,
     describe,
+    lock_order,
     read_cart,
     set_line,
     submit_cart,
@@ -181,8 +186,22 @@ class SubmitIn(BaseModel):
 
 async def _describe(tx: DinerCtx, orders: list[Order]) -> list[DinerOrderOut]:
     mine = {o.id for o in orders if o.diner_session_id == tx.session.id}
+    asked = {
+        a.order_id: CancelRequest(status=a.status, outcome=a.outcome)
+        for a in await tx.db.scalars(
+            select(Approval)
+            .where(Approval.tenant_id == tx.tenant_id, Approval.order_id.in_(mine))
+            .order_by(Approval.created_at)  # the latest one stays
+        )
+    }
     return [
-        DinerOrderOut(**o.model_dump(exclude={"flags"}), flags=[], mine=o.id in mine)
+        DinerOrderOut(
+            **o.model_dump(exclude={"flags"}),
+            flags=[],  # meant for staff
+            gift="gift" in o.flags,
+            mine=o.id in mine,
+            cancel_request=asked.get(o.id),
+        )
         for o in await describe(tx.db, tx.tenant_id, orders)
     ]
 
@@ -226,10 +245,30 @@ async def list_orders(tx: DinerTx) -> OrdersOut:
 
 
 @router.post("/orders/{order_id}/cancel")
-async def cancel(order_id: uuid.UUID, tx: DinerTx) -> JSONResponse:
-    order = await cancel_by_diner(tx.db, tx.tenant_id, tx.session.id, tx.table_session.id, order_id)
+async def cancel(order_id: uuid.UUID, tx: DinerTx, request: Request) -> JSONResponse:
+    """Before staff accept, this cancels (200). After that it asks them (202)."""
+    who = (tx.db, tx.tenant_id)
+    order = await lock_order(*who, order_id)
+    if order is None or order.state not in (State.ACCEPTED, State.PREPARING):
+        order = await cancel_by_diner(*who, tx.session.id, tx.table_session.id, order_id)
+        [out] = await _describe(tx, [order])
+        return await tx.reply(out)
+    asked = await ask_to_cancel(
+        *who,
+        diner_session_id=tx.session.id,
+        table_session_id=tx.table_session.id,
+        order_id=order_id,
+        source="tap",
+    )
     [out] = await _describe(tx, [order])
-    return await tx.reply(out)
+    response = await tx.reply(out, 202)
+    response.background = BackgroundTask(kick, request.app.state.runner, tx.tenant_id, asked.id)
+    return response
+
+
+async def kick(runner: Runner, tenant_id: uuid.UUID, approval_id: uuid.UUID) -> None:
+    """As a background task this runs after the response, and so after the commit."""
+    runner.kick_approval(tenant_id, approval_id)
 
 
 @router.get("/stream")

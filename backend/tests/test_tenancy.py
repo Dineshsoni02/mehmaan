@@ -9,7 +9,9 @@ import subprocess
 import sys
 import uuid
 from collections.abc import Awaitable, Callable
+from datetime import datetime, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import psycopg
 import pytest
@@ -21,11 +23,19 @@ from app.db import Database, UnsafeDatabaseRoleError
 from app.main import create_app
 from app.models import Base, MenuItem
 from conftest import serve
-from restaurant import Browser, Restaurant, make_offer, order
+from restaurant import Browser, Restaurant, make_offer, move, order
 
 MakeRestaurant = Callable[[], Awaitable[Restaurant]]
 
-NO_SESSION_NEEDED = {("POST", "/api/staff/login"), ("POST", "/api/diner/session")}
+NO_SESSION_NEEDED = {
+    ("POST", "/api/staff/login"),
+    ("POST", "/api/diner/session"),
+    ("GET", "/api/public/{slug}/booking"),
+    ("GET", "/api/public/{slug}/slots"),
+    ("POST", "/api/public/{slug}/bookings"),
+    ("GET", "/api/bookings/{booking_token}"),
+    ("POST", "/api/bookings/{booking_token}/cancel"),
+}
 
 
 def api_routes(settings: Settings) -> list[tuple[str, str]]:
@@ -52,6 +62,8 @@ def sample_ids(r: Restaurant) -> dict[str, uuid.UUID]:
         "order_id": first("orders"),
         "offer_id": first("offers"),
         "ticket_id": first("tickets"),
+        "approval_id": first("approvals"),
+        "booking_id": first("bookings"),
     }
 
 
@@ -70,6 +82,11 @@ def valid_body(path: str, r: Restaurant) -> dict[str, Any] | None:
         "/api/staff/menu/items/{item_id}/stock": {"in_stock": False},
         "/api/staff/tables/{table_id}": {"label": "X", "seats": 2},
         "/api/staff/orders/{order_id}/move": {"to": "accepted"},
+        "/api/staff/bookings/{booking_id}/decide": {"status": "confirmed"},
+        "/api/staff/approvals/{approval_id}/decide": {
+            "approve": True,
+            "args_hash": "0" * 64,  # of its own restaurant, this would be a 409
+        },
         "/api/staff/offers/{offer_id}": {
             "name_en": "X",
             "name_hi": "X",
@@ -86,7 +103,10 @@ async def test_X_TEN_01_every_endpoint_refuses_another_tenants_ids(
 ) -> None:
     a, b = await make_restaurant(), await make_restaurant()
     guest = await b.diner()
-    await order(guest, b, {"Dal makhani": 1})
+    placed = await order(guest, b, {"Dal makhani": 1})
+    await move(await b.staff(), placed["id"], "accepted")
+    assert (await guest.post(f"/api/diner/orders/{placed['id']}/cancel")).status_code == 202
+    await book(b)
     make_offer(b, percent_bp=1000)
     assert (await guest.post("/api/diner/chat/person")).status_code == 200
     ids = sample_ids(b)
@@ -95,7 +115,8 @@ async def test_X_TEN_01_every_endpoint_refuses_another_tenants_ids(
     for client in (await a.staff("owner"), await a.diner()):
         for method, path in api_routes(settings):
             params = re.findall(r"{(\w+)}", path)
-            if not params:
+            # Public by design. That a booking's link opens no other is tested with bookings.
+            if not params or (method, path) in NO_SESSION_NEEDED:
                 continue
             url = path
             for name in params:
@@ -160,7 +181,22 @@ def snapshot(r: Restaurant) -> list[Any]:
         r.sql("SELECT id, closed_at FROM table_sessions ORDER BY id"),
         r.sql("SELECT id, percent_bp, active FROM offers ORDER BY id"),
         r.sql("SELECT id, closed_at FROM tickets ORDER BY id"),
+        r.sql("SELECT id, status FROM approvals ORDER BY id"),
+        r.sql("SELECT id, status FROM bookings ORDER BY id"),
     ]
+
+
+async def book(r: Restaurant) -> None:
+    r.sql("UPDATE tenants SET bookings_enabled = true")
+    evening = datetime.now(ZoneInfo("Asia/Kolkata")).replace(hour=20) + timedelta(days=2)
+    body = {
+        "starts_at": evening.isoformat(),
+        "party_size": 2,
+        "name": "Asha",
+        "phone": "9999900001",
+    }
+    done = await r.browser().post(f"/api/public/{r.slug}/bookings", json=body)
+    assert done.status_code == 201, done.text
 
 
 async def test_X_TEN_02_a_query_without_the_tenant_filter_sees_only_its_own_tenant(

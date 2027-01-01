@@ -15,7 +15,7 @@ from sqlalchemy import create_engine, text
 
 from app.config import Settings, sqlalchemy_url
 from app.seed import set_tenant
-from conftest import alembic, drop_and_create, with_db
+from databases import alembic, drop_and_create, with_db
 from restaurant import PASSWORD, Restaurant, make_offer
 
 E2E_DB = "mehmaan_test_e2e"

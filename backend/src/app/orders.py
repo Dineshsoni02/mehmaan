@@ -1,7 +1,7 @@
 """Carts and orders. Every function runs inside the caller's transaction.
 
 Locks are always taken in this order, so two requests can never wait for each other:
-cart, table visit, order, menu items (by ID), tenant counter.
+cart, table visit, order, approval, menu items (by ID), tenant counter.
 """
 
 from __future__ import annotations
@@ -22,6 +22,8 @@ from app.errors import AppError, not_found
 from app.events import emit
 from app.menu import OptionGroupOut, is_available, load_groups
 from app.models import (
+    Approval,
+    AuditLog,
     Cart,
     CartLine,
     DiningTable,
@@ -126,8 +128,17 @@ class OrderOut(BaseModel):
     state_changed_at: datetime
 
 
+class CancelRequest(BaseModel):
+    """The guest's latest wish to cancel an accepted order, and how it went."""
+
+    status: str
+    outcome: str | None
+
+
 class DinerOrderOut(OrderOut):
     mine: bool
+    gift: bool
+    cancel_request: CancelRequest | None
 
 
 # --- Cart ------------------------------------------------------------------
@@ -466,14 +477,7 @@ async def submit_cart(
         flags.append("high_value")
     now = datetime.now(UTC)
     await db.flush()
-    number = (
-        await db.execute(
-            update(TenantCounter)
-            .where(TenantCounter.tenant_id == tenant_id)
-            .values(order_number=TenantCounter.order_number + 1)
-            .returning(TenantCounter.order_number)
-        )
-    ).scalar_one()
+    number = await _next_number(db, tenant_id)
     order = Order(
         id=uuid.uuid4(),
         tenant_id=tenant_id,
@@ -520,6 +524,90 @@ async def submit_cart(
     return order
 
 
+async def add_gift(
+    db: AsyncSession,
+    tenant_id: uuid.UUID,
+    *,
+    table_session_id: uuid.UUID,
+    diner_session_id: uuid.UUID,
+    menu_item_id: uuid.UUID,
+    staff_user_id: uuid.UUID | None,
+) -> Order:
+    """A round of its own with one dish at no charge, accepted already. The caller has
+    checked everything and holds the locks on the visit and the dish."""
+    item = await db.get_one(MenuItem, menu_item_id, populate_existing=True)
+    if item.stock_count is not None:
+        item.stock_count -= 1
+    now = datetime.now(UTC)
+    cart = Cart(
+        id=uuid.uuid4(),
+        tenant_id=tenant_id,
+        diner_session_id=diner_session_id,
+        version=1,
+        submitted_at=now,
+    )
+    db.add(cart)
+    rounds = await db.scalar(
+        select(func.coalesce(func.max(Order.round), 0)).where(
+            Order.tenant_id == tenant_id, Order.table_session_id == table_session_id
+        )
+    )
+    await db.flush()
+    nothing = TotalsOut(**vars(totals([PricedLine(0, 1, item.tax_rate_bp)], 0)))
+    order = Order(
+        id=uuid.uuid4(),
+        tenant_id=tenant_id,
+        table_session_id=table_session_id,
+        diner_session_id=diner_session_id,
+        cart_id=cart.id,
+        cart_version=1,
+        number=await _next_number(db, tenant_id),
+        round=(rounds or 0) + 1,
+        state=State.ACCEPTED,
+        flags=["gift"],
+        item_count=1,
+        submitted_at=now,
+        state_changed_at=now,
+        expires_at=now,
+        **nothing.model_dump(),
+    )
+    db.add(order)
+    await db.flush()
+    db.add(
+        OrderLine(
+            tenant_id=tenant_id,
+            order_id=order.id,
+            position=0,
+            menu_item_id=item.id,
+            name_en=item.name_en,
+            name_hi=item.name_hi,
+            diet=item.diet,
+            options=[],
+            unit_price_paise=0,
+            quantity=1,
+            line_total_paise=0,
+            tax_rate_bp=item.tax_rate_bp,
+        )
+    )
+    _record(db, order, None, State.ACCEPTED, Actor.STAFF, staff_user_id, "gift")
+    await emit(db, tenant_id, "order", order_id=order.id, table_session_id=table_session_id)
+    if item.stock_count is not None:
+        await emit(db, tenant_id, "menu")
+    return order
+
+
+async def _next_number(db: AsyncSession, tenant_id: uuid.UUID) -> int:
+    """Locks the tenant's counter until commit, so call it late."""
+    return (
+        await db.execute(
+            update(TenantCounter)
+            .where(TenantCounter.tenant_id == tenant_id)
+            .values(order_number=TenantCounter.order_number + 1)
+            .returning(TenantCounter.order_number)
+        )
+    ).scalar_one()
+
+
 # --- Moving an order along -------------------------------------------------
 
 
@@ -564,6 +652,8 @@ async def move(
     if not allowed(before, after, actor):
         raise AppError(409, "order_moved_on", "This order has moved on.", state=before)
     closing = after in (State.REJECTED, State.CANCELLED)
+    if closing or after == State.READY:
+        await _close_question(db, order, after)
     order.state = after
     order.state_changed_at = datetime.now(UTC)
     order.close_reason = reason if closing else None
@@ -581,6 +671,36 @@ async def move(
     if menu_changed:
         await emit(db, order.tenant_id, "menu")
     return True
+
+
+async def _close_question(db: AsyncSession, order: Order, after: State) -> None:
+    """A request to cancel this order has nothing left to ask, so staff need not answer it.
+    The approval's own steps then tell the guest."""
+    closed = await db.scalar(
+        update(Approval)
+        .where(
+            Approval.tenant_id == order.tenant_id,
+            Approval.order_id == order.id,
+            Approval.status == "pending",
+        )
+        .values(
+            status="stopped",
+            outcome="order_ready" if after == State.READY else "order_closed",
+            decided_at=datetime.now(UTC),
+        )
+        .returning(Approval.id)
+    )
+    if closed:
+        db.add(
+            AuditLog(
+                tenant_id=order.tenant_id,
+                actor_type=Actor.SYSTEM,
+                action="approval.stopped",
+                subject_type="approval",
+                subject_id=closed,
+                detail={"order_state": after},
+            )
+        )
 
 
 async def _put_back(db: AsyncSession, order: Order) -> bool:
@@ -633,7 +753,6 @@ async def cancel_by_diner(
     if order.diner_session_id != diner_session_id:
         raise AppError(403, "not_your_order", "Only the phone that sent it can cancel it.")
     if order.state not in (State.AWAITING, State.CANCELLED):
-        # M4 replaces this answer with a request that staff approve.
         raise AppError(409, "ask_staff", "Ask staff to cancel this.", state=order.state)
     await move(
         db,

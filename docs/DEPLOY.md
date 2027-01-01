@@ -5,8 +5,9 @@ Not deployed. Hosting for the API and the database is Dinesh's choice, and the o
 What the host must offer:
 
 - One always-on process for the API and one for the worker. The worker closes unanswered orders every second, so a host that puts idle processes to sleep does not fit.
-- Postgres 17 where roles without superuser rights can be created. `pgvector` is needed.
+- Postgres 17 where roles without superuser rights can be created. `pgvector` and `btree_gist` are needed.
 - Streams that stay open for minutes and are not buffered.
+- A place for secrets, above all `DATA_KEY`: see the runbook.
 - HTTPS, with `COOKIE_SECURE=true`.
 - The addresses of its proxies, for `TRUSTED_PROXIES`, and the header in which they put the visitor's address (`CLIENT_IP_HEADER`, normally `x-forwarded-for`).
 - About 700 MB of memory for the API with the search model, about 200 MB without it.

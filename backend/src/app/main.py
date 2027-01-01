@@ -23,7 +23,8 @@ from app.events import Hub
 from app.limits import RateLimiter
 from app.logs import configure_logging
 from app.middleware import Edge, error_response
-from app.routes import board, chat, diner, offers, requests, staff
+from app.private import Vault
+from app.routes import board, bookings, chat, diner, offers, requests, staff
 from app.worker import worker_alive
 
 log = logging.getLogger("app")
@@ -69,6 +70,7 @@ def create_app(settings: Settings | None = None, brain: Brain | None = None) -> 
 
     app = FastAPI(title="mehmaan", lifespan=lifespan, docs_url=None, redoc_url=None)
     app.state.settings = settings
+    app.state.vault = Vault(settings.data_key.get_secret_value())
     app.state.limiter = RateLimiter()
     app.add_middleware(Edge, settings=settings, limiter=app.state.limiter)
     app.include_router(diner.router)
@@ -77,6 +79,7 @@ def create_app(settings: Settings | None = None, brain: Brain | None = None) -> 
     app.include_router(requests.router)
     app.include_router(staff.router)
     app.include_router(board.router)
+    app.include_router(bookings.router)
 
     @app.exception_handler(AppError)
     async def app_error(_: Request, exc: AppError) -> JSONResponse:

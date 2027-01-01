@@ -194,8 +194,11 @@ async def test_M_ORD_06_diner_cancels_freely_before_acceptance_only(rest: Restau
     assert rest.sql("SELECT stock_count FROM menu_items WHERE name_en = 'Kulfi'") == [(6,)]
 
     o = await order(diner, rest, {"Kulfi": 2})
+    # Accepted, staff are asked instead: see test_approvals.py. Once ready, it is too late.
     for state in ("accepted", "preparing", "ready", "served"):
         await move(staff, o["id"], state)
+        if state in ("accepted", "preparing"):
+            continue
         refused = await diner.post(f"/api/diner/orders/{o['id']}/cancel")
         assert (refused.status_code, refused.json()["code"]) == (409, "ask_staff")
         assert rest.sql("SELECT state FROM orders WHERE number = 2") == [(state,)]
@@ -231,9 +234,12 @@ async def test_cancel_and_accept_at_the_same_moment_have_one_winner(
     cancel, accept = await asyncio.gather(
         diner.post(f"/api/diner/orders/{o['id']}/cancel"), move(staff, o["id"], "accepted")
     )
-    assert sorted((cancel.status_code, accept.status_code)) == [200, 409]
     [(state,)] = rest.sql("SELECT state FROM orders")
-    assert state == ("cancelled" if cancel.status_code == 200 else "accepted")
+    if cancel.status_code == 200:
+        assert (accept.status_code, state) == (409, "cancelled")
+    else:  # staff were first, so now the guest's wish is a question to them
+        assert (cancel.status_code, accept.status_code, state) == (202, 200, "accepted")
+        assert rest.sql("SELECT status FROM approvals") == [("pending",)]
 
 
 async def test_M_ORD_07_unanswered_order_times_out(rest: Restaurant, settings: Settings) -> None:
@@ -282,6 +288,7 @@ async def test_M_ORD_09_two_staff_accept_at_once(rest: Restaurant, attempt: int)
 async def test_M_ORD_10_large_orders_are_flagged(rest: Restaurant) -> None:
     owner = await rest.staff("owner")
     limits = {"accept_timeout_s": 300, "flag_items": 5, "flag_value_paise": 100_000}
+    limits |= {"approval_timeout_s": 600, "goodwill_limit_paise": 0}
     assert (await (await rest.staff()).put("/api/staff/settings", json=limits)).status_code == 403
     assert (await owner.put("/api/staff/settings", json=limits)).status_code == 200
     diner = await rest.diner()

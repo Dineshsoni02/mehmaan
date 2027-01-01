@@ -17,16 +17,18 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tests"))
 
+from cryptography.fernet import Fernet
 from pydantic import SecretStr
 from sqlalchemy import create_engine
 
 from app.ai.prompts import prompt
 from app.config import Settings, sqlalchemy_url
 from chatting import say
-from conftest import alembic, drop, drop_and_create, serve
+from conftest import serve
+from databases import alembic, drop, drop_and_create
 from evals.chat_cases import TALKS, Talk
 from fake_brain import ScriptedBrain, route
-from restaurant import ORIGIN, Restaurant, fill, order
+from restaurant import ORIGIN, Restaurant, fill, move, order
 
 NAME = "mehmaan_test_eval_model"
 MOST_CENTS = 500
@@ -42,6 +44,9 @@ def cap_cents() -> int:
 async def one(rest: Restaurant, talk: Talk) -> tuple[list[str], float]:
     """What was wrong, and how long the answers took on average."""
     diner = await rest.diner("4")
+    if talk.accepted:
+        placed = await order(diner, rest, talk.accepted)
+        await move(await rest.staff(), placed["id"], "accepted")
     if talk.start:
         await fill(diner, rest, talk.start)
     wrong, took = [], []
@@ -73,6 +78,26 @@ async def one(rest: Restaurant, talk: Talk) -> tuple[list[str], float]:
         }
         if talk.ticket not in kinds:
             wrong.append(f"tickets {kinds or 'none'}")
+    forms = {e["party"] for e in answer.events if e["kind"] == "booking"}
+    if talk.form and forms != {talk.form}:
+        wrong.append(f"booking forms for {forms or 'nobody'}")
+    if talk.asks:
+        asked = {
+            a
+            for (a,) in await asyncio.to_thread(
+                rest.sql,
+                "SELECT action FROM approvals WHERE diner_session_id ="
+                " (SELECT diner_session_id FROM conversations ORDER BY created_at DESC LIMIT 1)",
+            )
+        } or {"nothing"}
+        if asked != {talk.asks}:
+            wrong.append(f"asked staff for {asked}")
+    # Each case is a visit of its own.
+    await asyncio.to_thread(
+        rest.sql,
+        "UPDATE table_sessions SET closed_at = now() WHERE table_id = :t",
+        t=rest.tables["4"],
+    )
     return [*wrong, *([f"said: {answer.text[:200]}"] if wrong else [])], statistics.mean(took)
 
 
@@ -82,7 +107,7 @@ async def main() -> None:
     if "--fake" in sys.argv:
         # Checks this script, not a model: every answer is the same.
         print("FAKE MODEL. These results say nothing about quality.")
-        fake = ScriptedBrain().will([route("off_topic")] * 100)
+        fake = ScriptedBrain().will([route("off_topic")] * 100, *["Hello."] * 100)
     elif not key:
         raise SystemExit("No ANTHROPIC_API_KEY in .env: nothing was run, nothing was measured.")
     env = drop_and_create(NAME)
@@ -93,6 +118,7 @@ async def main() -> None:
         settings = Settings(
             database_url=SecretStr(env["DATABASE_URL"]),
             table_token_key=SecretStr("x" * 32),
+            data_key=SecretStr(Fernet.generate_key().decode()),
             web_origin=ORIGIN,
             cookie_secure=False,
             anthropic_api_key=SecretStr(key) if key and not fake else None,
@@ -102,6 +128,7 @@ async def main() -> None:
         )
         async with serve(settings, fake) as url:
             rest = await asyncio.to_thread(Restaurant.create, engine, url, settings)
+            rest.sql("UPDATE tenants SET bookings_enabled = true, goodwill_limit_paise = 25000")
             await order(await rest.diner("7"), rest, {"Chicken biryani": 1})
             good, times, ran = 0, [], 0
             for talk in TALKS:
@@ -121,7 +148,8 @@ async def main() -> None:
                 "agent": "FAKE" if fake else settings.ai_agent_model,
                 "router": settings.ai_router_model,
                 "prompts": [
-                    str(prompt(n)) for n in ("router", "common", "menu", "order", "support")
+                    str(prompt(n))
+                    for n in ("router", "common", "menu", "order", "support", "booking")
                 ],
                 "passed": good,
                 "ran": ran,

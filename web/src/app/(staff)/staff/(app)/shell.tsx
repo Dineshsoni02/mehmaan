@@ -92,10 +92,13 @@ function Frame({ me, children }: { me: Me; children: React.ReactNode }) {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  const asking = board.tickets.filter((x) => !x.closed_at).length;
+  const asking =
+    board.tickets.filter((x) => !x.closed_at).length + board.approvals.filter((x) => x.status === "pending").length;
+  const booked = board.bookingsWaiting;
   const pages: { href: string; label: string; icon: IconName; count?: number; counted?: string }[] = [
     { href: "/staff/orders", label: t.board, icon: "orders", count: waiting, counted: t.columns.new },
     { href: "/staff/requests", label: t.requests, icon: "hand", count: asking, counted: t.requestsOpen(asking) },
+    { href: "/staff/bookings", label: t.bookings, icon: "calendar", count: booked, counted: t.bookingsToAnswer },
     { href: "/staff/menu", label: t.menu, icon: "book" },
     { href: "/staff/tables", label: t.tables, icon: "table" },
     { href: "/staff/settings", label: t.settings, icon: "cog" },

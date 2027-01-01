@@ -12,6 +12,11 @@ LINES: dict[str, dict[Lang, str]] = {
         "hi": "मैंने स्टाफ़ को बता दिया है। कोई आपकी टेबल पर आएगा।",
         "hinglish": "Maine staff ko bata diya hai. Koi aapki table par aayega.",
     },
+    "asked_staff": {
+        "en": "I have asked the staff to decide. You will see their answer here.",
+        "hi": "मैंने स्टाफ़ से पूछा है। उनका जवाब आपको यहीं दिखेगा।",
+        "hinglish": "Maine staff se poochha hai. Unka jawab aapko yahin dikhega.",
+    },
     "off_topic": {
         "en": "I can only help with the food, your order and your table. What would you like?",
         "hi": "मैं यहाँ सिर्फ़ खाने, ऑर्डर और टेबल में मदद कर सकता हूँ। आप क्या लेंगे?",

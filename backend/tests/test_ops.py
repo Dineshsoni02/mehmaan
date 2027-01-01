@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import subprocess
+import sys
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from urllib.parse import urlsplit
@@ -9,7 +11,8 @@ import httpx
 from app.config import Settings
 from app.db import Database
 from app.worker import beat
-from conftest import alembic, drop, drop_and_create, serve
+from conftest import serve
+from databases import alembic, drop, drop_and_create
 from tcp_proxy import TcpProxy
 
 
@@ -59,3 +62,14 @@ def test_X_OPS_02_migrations_up_down_one_step_and_up_again(db_env: dict[str, str
         # `check` fails if the models and the migrations have drifted apart.
         assert result.returncode == 0, f"alembic {args}: {result.stdout}{result.stderr}"
     drop(name)
+
+
+def test_the_browser_test_helper_stays_light() -> None:
+    """It starts once for every restaurant. Loading the assistant there made every browser
+    test slower on a machine with two cores, and some ran out of time."""
+    code = (
+        "import sys; sys.path.insert(0, 'tests'); import e2e_db; "
+        "print([m for m in ('langgraph', 'langchain_core', 'app.main') if m in sys.modules])"
+    )
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=False)
+    assert done.stdout.strip() == "[]", done.stderr

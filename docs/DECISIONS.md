@@ -39,3 +39,16 @@
 | 35 | Visits, orders and audit are kept until the owner sets `RETAIN_RECORDS_DAYS`; chats go after 30 days (`RETAIN_CHAT_DAYS`) | Orders may be business records; a chat may hold something personal | The owner has to decide |
 | 36 | `X-Forwarded-For` counts only when the request comes from an address in `TRUSTED_PROXIES` | A visitor could choose their own address | Has to be set when deployed, or all visitors share one address |
 | 37 | Every tool is listed as safe or risky beside its definition, and a test fails if one is in neither | A forgotten risky tool would really run in a trajcheck recording | One more line per tool |
+| 38 | An approval is a row in our own table. The LangGraph thread only waits, and may do nothing the row does not allow | The decision, the action and the audit entry share one transaction, so the action happens once | Two places hold the state; a sweep every 5 seconds brings them together |
+| 39 | Each approval has its own small graph and thread, apart from the chat | The guest can go on chatting while staff think, and it works with the assistant off | One more graph |
+| 40 | The assistant has no tool that cancels or gives anything. It can only ask; the risky tools belong to the approval graph | A model that is talked into something cannot even name the action | Two tools for one wish |
+| 41 | Staff send back the fingerprint of the arguments they saw | What was approved is what was shown | None for staff |
+| 42 | Marking an order ready or cancelled closes the open question about it | Nobody has to answer what no longer matters | The guest reads that it was too late |
+| 43 | The only gift is one dish at no charge, up to a limit per visit that the owner sets (0: off) | Refunds and discounts are out of scope; this is a second, different risky action | A dish that needs a choice cannot be given |
+| 44 | A booking holds a table at once, before staff confirm | Two guests cannot both be told "sent" for the last table | A prank can block tables: 3 open bookings per number, 6 attempts a minute per address, staff can decline |
+| 45 | Bookings of one restaurant are saved one after the other (a lock), and the database refuses an overlap as well | Without the lock, bookings at the same moment waited for each other in a circle and failed with a deadlock. A test found it | None at this size |
+| 46 | Walk-in guests and bookings do not know of each other | Nobody can know how long a walk-in stays | Staff have to keep the table free |
+| 47 | Opening hours belong to a day of service that may end after midnight | 00:30 on Saturday is Friday's evening | One pair of hours for all days; no holidays yet |
+| 48 | Names and numbers of bookings are encrypted by the app. Staff see the name and four digits; showing the number is written to the audit log | A copy of the database does not reveal them | If `DATA_KEY` is lost, they are lost |
+| 49 | No message is sent when a booking is confirmed. The guest keeps a private link | Sending needs a paid provider and is out of scope | A guest who loses the link has to call |
+| 50 | The assistant opens the booking form with day, time and people filled in, and never asks for a name or number | Personal data stays out of the model and of the chat | One more page |

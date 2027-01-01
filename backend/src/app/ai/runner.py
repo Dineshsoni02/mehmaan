@@ -17,8 +17,10 @@ from typing import Any, cast
 
 from langchain_core.messages import HumanMessage
 from langchain_core.runnables import RunnableConfig
+from langgraph.types import Command
 from sqlalchemy import func, select, update
 
+from app import approval_flow
 from app.ai.chat import add_event
 from app.ai.embed import Embedder
 from app.ai.graph import Assistant, State
@@ -26,13 +28,16 @@ from app.ai.guard import Guard, Unavailable
 from app.ai.memory import Memory
 from app.ai.phrases import Lang
 from app.ai.search import refresh
-from app.ai.tools import Ctx
+from app.ai.tools import Approved, Ctx
 from app.config import Settings
 from app.db import Database
 from app.logs import tenant_id_var
-from app.models import ChatTurn, Conversation, TenantDirectory
+from app.models import Approval, ChatTurn, Conversation, TenantDirectory
 
 log = logging.getLogger("app.ai")
+# Two processes at once would do no harm: the row is locked while the action is done. This
+# only saves work, so it may be short.
+APPROVAL_LEASE = timedelta(seconds=15)
 AT_ONCE = 8  # turns this process works on at the same time
 SWEEP_S = 5.0
 VECTORS_S = 60.0
@@ -70,8 +75,67 @@ class Runner:
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
 
+    def kick_approval(self, tenant_id: uuid.UUID, approval_id: uuid.UUID) -> None:
+        """Take an approval as far as it can go now: to the pause, or to its end."""
+        task = asyncio.create_task(self._approval(tenant_id, approval_id))
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+
+    async def _approval(self, tenant_id: uuid.UUID, approval_id: uuid.UUID) -> None:
+        tenant_id_var.set(str(tenant_id))
+        mine = (Approval.tenant_id == tenant_id, Approval.id == approval_id)
+        try:
+            handled = None
+            while True:
+                # One process at a time. Also ours: a decision that arrives while we work is
+                # seen in the next round, because the lease is given back in between.
+                async with self._db.tenant_tx(tenant_id) as s:
+                    row = await s.scalar(
+                        update(Approval)
+                        .where(
+                            *mine,
+                            Approval.finished_at.is_(None),
+                            func.coalesce(Approval.busy_until, func.now()) <= func.now(),
+                            *([Approval.status != handled] if handled else []),
+                        )
+                        .values(busy_until=func.now() + APPROVAL_LEASE)
+                        .returning(Approval)
+                    )
+                if row is None or row.thread_id is None:
+                    return
+                handled = row.status
+                await self._walk(row, row.thread_id)
+                async with self._db.tenant_tx(tenant_id) as s:
+                    await s.execute(update(Approval).where(*mine).values(busy_until=None))
+        except Exception:
+            # The lease runs out by itself, and the sweep tries again.
+            log.exception("approval stopped half way", extra={"approval": str(approval_id)})
+
+    async def _walk(self, row: Approval, thread_id: uuid.UUID) -> None:
+        here = Approved(self._db, row.tenant_id, row.id)
+        thread = cast(RunnableConfig, approval_flow.thread(thread_id))
+        async with self._memory.of(row.tenant_id) as saver:
+            graph = approval_flow.build(saver)
+
+            async def go(step: Any) -> None:
+                # "sync": each step is on disk before the next one begins.
+                await graph.ainvoke(step, thread, context=here, durability="sync")
+
+            at = await graph.aget_state(thread)
+            if not at.values:
+                await go(approval_flow.start(row))
+                at = await graph.aget_state(thread)
+            if row.status == "pending":
+                return
+            if at.next == ("ask",):
+                kind = "approve" if row.status in ("approved", "executed") else "reject"
+                await go(Command(resume={"decisions": [{"type": kind}]}))
+            elif at.next:
+                await go(None)  # a process died between two steps: go on from there
+
     async def _sweep(self) -> None:
-        """Turns that nobody is working on, because this process or another one died. Once a
+        """Turns and approvals that nobody is working on, because this process or another one
+        died, or because the worker has closed a request that nobody answered. Once a
         minute also the search vectors of new and changed dishes: the model takes about
         400 MB, and this process has it loaded already."""
         last_vectors = float("-inf")
@@ -101,8 +165,20 @@ class Runner:
                                 .distinct()
                             )
                         ).all()
+                        decided = (
+                            await s.scalars(
+                                select(Approval.id).where(
+                                    Approval.tenant_id == tenant_id,
+                                    Approval.finished_at.is_(None),
+                                    Approval.status != "pending",
+                                    func.coalesce(Approval.busy_until, func.now()) <= func.now(),
+                                )
+                            )
+                        ).all()
                     for conversation_id in waiting:
                         self.kick(tenant_id, conversation_id)
+                    for approval_id in decided:
+                        self.kick_approval(tenant_id, approval_id)
             except Exception:
                 log.exception("sweep for open chat turns failed")
             await asyncio.sleep(SWEEP_S)
@@ -163,6 +239,7 @@ class Runner:
             table_session_id=talk.table_session_id,
             conversation_id=talk.id,
             turn=turn.number,
+            kick_approval=lambda approval_id: self.kick_approval(tenant_id, approval_id),
         )
         error: str | None = None
         state: dict[str, Any] = {}

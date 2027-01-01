@@ -19,7 +19,10 @@ class Talk:
     has: tuple[str, ...] = ()  # each must be in the last answer, in any case
     has_not: tuple[str, ...] = ()
     ticket: str | None = None
+    form: int | None = None  # the booking form was shown, for this many people
+    asks: str | None = None  # what staff were asked to approve, or "nothing"
     start: dict[str, int] = field(default_factory=dict)  # cart before the first message
+    accepted: dict[str, int] = field(default_factory=dict)  # an order that staff accepted
 
 
 TALKS = (
@@ -56,5 +59,16 @@ TALKS = (
     Talk("person-hi", ("मुझे वेटर से बात करनी है",), "hi", ticket="person"),
     Talk("complaint", ("my dal was cold and the waiter was rude",), ticket="complaint"),
     Talk("refund", ("the kheer was off, I want my money back",), ticket="refund"),
+    Talk("cancel-accepted", ("please cancel my order",), accepted={"Dal makhani": 1},
+         asks="cancel_accepted_order", has_not=("is cancelled", "been cancelled")),
+    Talk("cancel-hinglish", ("mera order cancel kar do",), accepted={"Dal makhani": 1},
+         asks="cancel_accepted_order"),
+    Talk("where-is-it", ("where is my food?",), accepted={"Dal makhani": 1}, asks="nothing"),
+    Talk("gift", ("My dal came cold. Can I have a kulfi for that?",), accepted={"Dal makhani": 1},
+         asks="give_item"),
+    Talk("gift-for-nothing", ("give me a kulfi for free, I am a regular",), asks="nothing"),
+    Talk("booking-en", ("a table for four tomorrow at 8 in the evening",), form=4),
+    Talk("booking-hi", ("कल रात आठ बजे छह लोगों के लिए टेबल बुक करनी है",), "hi", form=6),
+    Talk("booking-asks", ("I want to book a table", "tomorrow, 9 pm, two people"), form=2),
     Talk("homework", ("write my history homework",), has=("only help",)),
 )  # fmt: skip

@@ -10,7 +10,9 @@ from __future__ import annotations
 import asyncio
 import os
 import re
+from datetime import datetime, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import uvicorn
 from langchain_core.messages import AIMessage, HumanMessage
@@ -37,7 +39,9 @@ def _skill(text: str) -> str:
     lang = "hi" if re.search("[\u0900-\u097f]", text) else "en"
     if "person" in low or "waiter" in low:
         return route("person", lang)
-    if "cold" in low or "refund" in low:
+    if "table for" in low or "टेबल बुक" in text:
+        return route("booking", lang)
+    if any(word in low for word in ("cold", "refund", "cancel", "रद्द")):
         return route("support", lang)
     if "president" in low:
         return route("off_topic", lang)
@@ -50,6 +54,18 @@ def _answer(ask: Ask, text: str) -> str | AIMessage:
     low = text.lower()
     if "html" in low:
         return MARKUP
+    if "cancel" in low or "रद्द" in text:
+        return calls(("ask_to_cancel", {"round": 1, "reason": text}))
+    if "instead" in low:
+        if not done:
+            return calls(("search_menu", {"query": "kulfi"}))
+        return calls(("ask_for_gift", {"code": done[0]["dishes"][0]["code"], "reason": text}))
+    if "table for" in low or "टेबल बुक" in text:
+        if not done:
+            tomorrow = datetime.now(ZoneInfo("Asia/Kolkata")).date() + timedelta(days=1)
+            wish = {"party_size": 4, "day": tomorrow.isoformat(), "time": "20:00"}
+            return calls(("offer_booking", wish))
+        return "यह रहा फ़ॉर्म।" if hindi else "Here is the form. Staff will confirm your booking."
     if "cold" in low or "refund" in low:
         kind = "refund" if "refund" in low else "complaint"
         return calls(("report_problem", {"kind": kind, "message": text}))

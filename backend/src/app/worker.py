@@ -1,6 +1,6 @@
 """Background work, as its own process: `python -m app.worker`.
 
-Every second: close orders staff never answered. Every minute: tidy up. One
+Every second: close orders and requests that staff never answered. Every minute: tidy up. One
 restaurant's failure is logged and does not stop the others.
 """
 
@@ -17,10 +17,13 @@ from sqlalchemy import CursorResult, delete, exists, func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from app.ai.memory import forget
+from app.approvals import expire_old
 from app.config import Settings, get_settings
 from app.db import Database
 from app.logs import configure_logging, tenant_id_var
 from app.models import (
+    Approval,
+    Booking,
     Conversation,
     DinerSession,
     IdempotencyKey,
@@ -76,6 +79,36 @@ async def tidy(db: Database, tenant_id: uuid.UUID, settings: Settings) -> None:
         await forget(s, [c.thread_id for c in chats])
         for chat in chats:
             await s.delete(chat)
+        # An approval's saved steps have done their work once the guest has been told.
+        over = (
+            await s.scalars(
+                select(Approval)
+                .where(
+                    Approval.tenant_id == tenant_id,
+                    Approval.thread_id.is_not(None),
+                    Approval.finished_at < now - timedelta(days=1),
+                )
+                .limit(200)
+            )
+        ).all()
+        await forget(s, [a.thread_id for a in over if a.thread_id])
+        for approval in over:
+            approval.thread_id = None
+        await s.execute(
+            update(Booking)
+            .where(
+                Booking.tenant_id == tenant_id,
+                Booking.status == "requested",
+                Booking.starts_at < now,
+            )
+            .values(status="expired")
+        )
+        await s.execute(
+            delete(Booking).where(
+                Booking.tenant_id == tenant_id,
+                Booking.ends_at < now - timedelta(days=settings.retain_bookings_days),
+            )
+        )
         if settings.retain_records_days:
             before = now - timedelta(days=settings.retain_records_days)
             await s.execute(select(func.purge_records(before)))
@@ -111,6 +144,8 @@ async def run_once(db: Database, settings: Settings, *, with_tidy: bool) -> None
         try:
             async with db.tenant_tx(tenant_id) as s:
                 count = await time_out_waiting(s, tenant_id)
+            async with db.tenant_tx(tenant_id) as s:
+                await expire_old(s, tenant_id)
             if count:
                 log.warning("orders timed out", extra={"count": count})
             if with_tidy:

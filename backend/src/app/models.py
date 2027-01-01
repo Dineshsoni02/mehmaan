@@ -30,7 +30,7 @@ from sqlalchemy import (
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import JSONB, ExcludeConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -87,6 +87,19 @@ class Tenant(IdMixin, CreatedMixin, Base):
     flag_value_paise: Mapped[int] = mapped_column(server_default="500000")
     # The owner's switch. Ordering by tap does not depend on it.
     ai_enabled: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+    # How long a question to staff stays open, and what may be given away per visit. 0: nothing.
+    approval_timeout_s: Mapped[int] = mapped_column(server_default="600")
+    goodwill_limit_paise: Mapped[int] = mapped_column(server_default="0")
+    # Bookings from the public link. Minutes since midnight of the day of service, so a
+    # closing time after midnight is more than 1440. Weekdays as in ISO: 1 is Monday.
+    bookings_enabled: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    booking_opens_min: Mapped[int] = mapped_column(server_default="720")
+    booking_closes_min: Mapped[int] = mapped_column(server_default="1380")
+    booking_closed_weekdays: Mapped[list[int]] = mapped_column(
+        ARRAY(Integer), server_default=text("'{}'")
+    )
+    booking_max_party: Mapped[int] = mapped_column(server_default="8")
+    booking_stay_min: Mapped[int] = mapped_column(server_default="90")
 
 
 class TenantDirectory(Base):
@@ -657,3 +670,107 @@ class Ticket(TenantMixin, CreatedMixin, Base):
     message: Mapped[str] = mapped_column(server_default="")
     closed_at: Mapped[datetime | None]
     closed_by: Mapped[uuid.UUID | None]
+
+
+class Approval(TenantMixin, CreatedMixin, Base):
+    """An action that waits for a person's yes. This row decides what may happen; the saved
+    thread only waits. `args` are exactly what is carried out."""
+
+    __tablename__ = "approvals"
+    __table_args__ = (
+        tenant_fk("table_session_id", "table_sessions"),
+        tenant_fk("diner_session_id", "diner_sessions"),
+        tenant_fk("order_id", "orders"),
+        Index(None, "tenant_id", "diner_session_id"),
+        Index(None, "tenant_id", "order_id"),
+        Index(
+            "uq_approvals_one_open",
+            "tenant_id",
+            "table_session_id",
+            "action",
+            "order_id",
+            unique=True,
+            postgresql_nulls_not_distinct=True,
+            postgresql_where=text("status IN ('pending','approved')"),
+        ),
+        Index(
+            "ix_approvals_unfinished",
+            "tenant_id",
+            "expires_at",
+            postgresql_where=text("finished_at IS NULL"),
+        ),
+        CheckConstraint("action IN ('cancel_accepted_order','give_item')", name="action_known"),
+        CheckConstraint(
+            "status IN ('pending','approved','executed','rejected','expired','stopped')",
+            name="status_known",
+        ),
+        CheckConstraint("source IN ('tap','assistant')", name="source_known"),
+        CheckConstraint(
+            "(status IN ('approved','executed','rejected')) <= (decided_by IS NOT NULL)",
+            name="decided_by_someone",
+        ),
+    )
+
+    table_session_id: Mapped[uuid.UUID]
+    diner_session_id: Mapped[uuid.UUID]
+    order_id: Mapped[uuid.UUID | None]
+    action: Mapped[str]
+    args: Mapped[dict[str, Any]]
+    args_hash: Mapped[bytes]
+    reason: Mapped[str] = mapped_column(server_default="")
+    source: Mapped[str]
+    status: Mapped[str] = mapped_column(server_default="pending")
+    expires_at: Mapped[datetime]
+    decided_at: Mapped[datetime | None]
+    decided_by: Mapped[uuid.UUID | None]
+    # Why an approved action was not carried out.
+    outcome: Mapped[str | None]
+    # When the guest was told how it ended.
+    finished_at: Mapped[datetime | None]
+    # LangGraph's thread. Empty once its memory has been deleted.
+    thread_id: Mapped[uuid.UUID | None] = mapped_column(unique=True)
+    # Set while a process works on it.
+    busy_until: Mapped[datetime | None]
+
+
+class Booking(TenantMixin, CreatedMixin, Base):
+    """A table for later. Name and number are encrypted by the app (`private.py`)."""
+
+    __tablename__ = "bookings"
+    __table_args__ = (
+        UniqueConstraint("token_hash"),
+        tenant_fk("dining_table_id", "dining_tables"),
+        Index(None, "tenant_id", "dining_table_id"),
+        Index(None, "tenant_id", "starts_at"),
+        Index(None, "tenant_id", "phone_hash"),
+        # The database's own guarantee that a table is not promised twice.
+        ExcludeConstraint(
+            ("tenant_id", "="),
+            ("dining_table_id", "="),
+            (text("tstzrange(starts_at, ends_at)"), "&&"),
+            using="gist",
+            where=text("status IN ('requested','confirmed') AND dining_table_id IS NOT NULL"),
+            name="no_double_booking",
+        ),
+        CheckConstraint("ends_at > starts_at", name="ends_after_start"),
+        CheckConstraint("party_size BETWEEN 1 AND 50", name="party_range"),
+        CheckConstraint(
+            "status IN ('requested','confirmed','declined','cancelled','expired')",
+            name="status_known",
+        ),
+    )
+
+    # Empty: a party too large for one table, which staff arrange themselves.
+    dining_table_id: Mapped[uuid.UUID | None]
+    party_size: Mapped[int]
+    starts_at: Mapped[datetime]
+    ends_at: Mapped[datetime]
+    status: Mapped[str] = mapped_column(server_default="requested")
+    name_sealed: Mapped[bytes]
+    phone_sealed: Mapped[bytes]
+    phone_hash: Mapped[bytes]
+    # SHA-256 of the secret in the guest's own link.
+    token_hash: Mapped[bytes]
+    lang: Mapped[str] = mapped_column(server_default="en")
+    decided_at: Mapped[datetime | None]
+    decided_by: Mapped[uuid.UUID | None]

@@ -25,7 +25,7 @@ test("M-E2E-01 a whole visit, from the code on the table to an empty table", asy
   await expect(fresh).toContainText("Medium");
   await fresh.getByRole("button", { name: "Accept: Table 7" }).click();
   await expect(first).toContainText("Confirmed. The kitchen has it");
-  await expect(first).toContainText("Need to change or cancel? Ask staff.");
+  await expect(first.getByRole("button", { name: "Ask to cancel" })).toBeVisible();
   await expect(first.getByRole("button", { name: "Cancel this order" })).toBeHidden();
 
   await column(tablet, /kitchen/).getByRole("button", { name: "Start cooking: Table 7" }).click();

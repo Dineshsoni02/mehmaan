@@ -55,6 +55,10 @@ function OrderCard({ order, skew, onChanged }: { order: DinerOrder; skew: number
   const [busy, setBusy] = useState(false);
   const at = STEPS.findIndex(([state]) => state === order.state);
   const waiting = order.state === "awaiting_staff";
+  const asked = order.cancel_request?.status;
+  const deciding = asked === "pending" || asked === "approved";
+  const inKitchen = order.state === "accepted" || order.state === "preparing";
+  const canCancel = order.mine && !order.gift && !deciding && (waiting || inKitchen);
   const overdue = waiting && now > 0 && now + skew > Date.parse(order.expires_at);
 
   async function cancel() {
@@ -72,7 +76,10 @@ function OrderCard({ order, skew, onChanged }: { order: DinerOrder; skew: number
   return (
     <article aria-label={t.orderN(order.round)} className="rounded-lg border border-line p-4">
       <div className="flex items-baseline justify-between gap-3">
-        <h3 className="display text-lg">{t.orderN(order.round)}</h3>
+        <h3 className="display text-lg">
+          {t.orderN(order.round)}
+          {order.gift && <span className="text-leaf">, {t.onTheHouse}</span>}
+        </h3>
         <span className={`tnum font-semibold ${at < 0 ? "text-muted line-through" : ""}`}>
           {rupees(order.totals.total_paise)}
         </span>
@@ -144,23 +151,29 @@ function OrderCard({ order, skew, onChanged }: { order: DinerOrder; skew: number
       </ul>
 
       {!order.mine && at >= 0 && at < 4 && <p className="pt-3 text-sm text-muted">{t.fromOtherPhone}</p>}
-      {waiting && order.mine && !asking && (
+      {inKitchen && order.cancel_request && asked !== "executed" && (
+        <div role="status" className="pt-3">
+          <Notice tone={deciding ? "calm" : "alert"}>{t.cancelAsked[order.cancel_request.status]}</Notice>
+        </div>
+      )}
+      {canCancel && !asking && (
         <Button className="mt-3 w-full" onClick={() => setAsking(true)}>
-          {t.cancelOrder}
+          {waiting ? t.cancelOrder : t.askToCancel}
         </Button>
       )}
-      {waiting && asking && (
+      {canCancel && asking && (
         <div role="group" aria-label={t.cancelSure} className="mt-3">
           <p className="pb-2 font-semibold">{t.cancelSure}</p>
+          {!waiting && <p className="pb-3 text-sm text-muted">{t.askToCancelNote}</p>}
           <div className="grid grid-cols-2 gap-2">
             <Button look="danger" busy={busy} onClick={cancel}>
-              {t.cancelOrder}
+              {waiting ? t.cancelOrder : t.askStaffNow}
             </Button>
             <Button onClick={() => setAsking(false)}>{t.keepOrder}</Button>
           </div>
         </div>
       )}
-      {at >= 1 && at < 4 && <p className="pt-3 text-sm text-muted">{t.toCancelAsk}</p>}
+      {at === 3 && <p className="pt-3 text-sm text-muted">{t.toCancelAsk}</p>}
     </article>
   );
 }

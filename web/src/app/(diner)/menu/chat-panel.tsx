@@ -1,12 +1,14 @@
 "use client";
 
 import * as m from "motion/react-m";
+import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Icon } from "@/components/icons";
 import { DishCard } from "@/components/menu-browser";
 import { Button, Notice, useToast } from "@/components/ui";
 import { api, ApiError } from "@/lib/api";
 import type { ChatEvent, ChatFeed } from "@/lib/chat-feed";
+import { dayLabel } from "@/lib/dates";
 import { useLang } from "@/lib/i18n";
 import { rupees } from "@/lib/money";
 import type { Assistant, Cart, Item, Menu } from "@/lib/schemas";
@@ -149,6 +151,24 @@ export function ChatPanel({
                   </m.ul>
                 );
               }
+              if (event.kind === "approval") return <Answer key={i} event={event} />;
+              if (event.kind === "booking") {
+                return (
+                  <m.div key={i} {...enter} className="rounded-lg border border-line bg-raised p-4">
+                    <h3 className="display text-lg">{t.bookTable}</h3>
+                    <p className="pb-3">
+                      {dayLabel(event.day, lang)}, {t.guestsN(event.party)}
+                    </p>
+                    <Link
+                      href={`/book/${event.slug}?${new URLSearchParams({ party: String(event.party), day: event.day, at: event.starts_at })}`}
+                      target="_blank"
+                      className="optical inline-flex min-h-11 w-full items-center justify-center rounded-md bg-leaf px-4 text-sm font-semibold text-on-leaf"
+                    >
+                      {t.openBookingForm}
+                    </Link>
+                  </m.div>
+                );
+              }
               if (event.kind === "failed") {
                 return (
                   <Notice key={i} tone="alert">
@@ -215,6 +235,28 @@ export function ChatPanel({
 function Guest({ text }: { text: string }) {
   return (
     <p className="max-w-[88%] self-end rounded-lg rounded-br-sm bg-leaf-soft px-4 pt-2.5 pb-1.5 whitespace-pre-wrap">{text}</p>
+  );
+}
+
+/** What staff decided, in words from code. */
+function Answer({ event }: { event: Extract<ChatEvent, { kind: "approval" }> }) {
+  const { t, name } = useLang();
+  const gift = event.action === "give_item";
+  const what = gift
+    ? name({ name_en: event.dish_en ?? "", name_hi: event.dish_hi ?? event.dish_en ?? "" })
+    : t.orderN(event.round ?? 0);
+  const good = event.status === "executed";
+  const text = gift ? t.giftAnswer : t.cancelAnswer;
+  return (
+    <m.div {...enter} className={`flex gap-3 rounded-lg p-4 ${good ? "bg-leaf-soft" : "bg-haldi-soft"}`}>
+      <Icon name={good ? "check" : "info"} size={22} className="mt-0.5 shrink-0" />
+      <p>
+        <strong>{what}</strong>
+        <span className="block">
+          {text[event.status] ?? text.stopped} {event.outcome ? t.approvalWhy[event.outcome] : ""}
+        </span>
+      </p>
+    </m.div>
   );
 }
 
