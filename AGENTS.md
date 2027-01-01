@@ -11,6 +11,7 @@
 - **Changing requests** go through `StaffTx` or `DinerTx`, and answer with `tx.reply()`, which stores the answer for the idempotency key. Anything else breaks safe retries.
 - **Order states** change only through `move()` in `orders.py`. It checks the transition, writes the history, puts stock back and sends the live event, all in one transaction.
 - **Lock order:** cart, table visit, order, menu items by id, tenant counter. Another order can deadlock.
+- **Assistant:** the model proposes, code decides. A new tool goes into `SAFE` or `RISKY` in `app/ai/tools.py`, takes no price, table or restaurant, and never pauses. Tests use `tests/fake_brain.py`; never report its answers as quality.
 - **Live events** only say that something changed. Screens read the list again.
 - **Text:** every string is in `web/src/lib/strings.ts`, in English and Hindi.
 - **Colour:** use the roles in `web/src/app/globals.css`. `haldi` means "add this"; `chilli` means a person must act now.

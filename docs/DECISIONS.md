@@ -22,6 +22,20 @@
 | 18 | The bell is made by the browser, not a sound file | Nothing to license | It cannot play until the page is touched, so a banner says so |
 | 19 | No option is chosen in advance | A spice level nobody picked is a wrong order | One more tap |
 | 20 | No free-text notes on orders | Not in the plan; staff would have to read them, and they invite personal data | "No onion" has to be said to staff |
-| 21 | `/readyz` also fails when only the worker is down | The shared standard says so | See the challenge in `reports/M2.md` |
+| 21 | `/readyz` fails only for the database. `/workerz` fails when the worker is down. **Deviation from the shared standard, agreed** | A host must not stop ordering because a timer stopped | Two addresses to watch |
 | 22 | The total is rounded to a whole rupee for each round | Cash is paid in rupees | Several rounds can differ by a rupee or so from one bill |
 | 23 | Staff accounts are made with a command | No screen for it in the plan | The owner needs help to add staff |
+| 24 | The model sits behind one small interface, `Brain`, with one real adapter | Tests need a stand-in, and a provider can be replaced | Features of one provider stay out of reach |
+| 25 | The model never writes an amount, a percentage, "free" or "safe". It writes `[[total]]`, `[[price CODE]]` or `[[offer CODE]]` and code fills it in | A wrong price or a promise cannot be shown | Text appears by the sentence, and a harmless sentence is sometimes dropped |
+| 26 | Allergen answers are sentences from code, from the dish's field only | The one answer that can hurt someone | They sound stiff |
+| 27 | Money for a model call is set aside before it is made, at the highest possible price | Calls at the same time cannot pass the cap together | The cap is reached a little early |
+| 28 | The chat on the phone is a list of stored events | A dropped stream continues without a gap or a repeat, and a reload shows the same chat | One row per sentence |
+| 29 | An answer that was cut off by a restart is not run again; the guest is asked to repeat | Running it again could change the cart twice | One more message |
+| 30 | LangGraph's own tables are in a separate schema with row-level security tied to the conversation | X-TEN-05 holds in the database, not only in code | A test has to notice when the library changes them |
+| 31 | Exact vector comparison, no index | 400 dishes take milliseconds | Would need an index at many thousands |
+| 32 | Up to 60 dishes the whole menu is in the prompt, above that only the search tool | See `EVALS.md` | The limit is a judgement until a real model is measured |
+| 33 | The search model is optional and runs in the API process | No key, nothing leaves the machine | About 400 to 500 MB of memory |
+| 34 | Offers are chosen by the guest, one at a time | No rules for combining them, and the guest sees what was used | A better offer may be overlooked |
+| 35 | Visits, orders and audit are kept until the owner sets `RETAIN_RECORDS_DAYS`; chats go after 30 days (`RETAIN_CHAT_DAYS`) | Orders may be business records; a chat may hold something personal | The owner has to decide |
+| 36 | `X-Forwarded-For` counts only when the request comes from an address in `TRUSTED_PROXIES` | A visitor could choose their own address | Has to be set when deployed, or all visitors share one address |
+| 37 | Every tool is listed as safe or risky beside its definition, and a test fails if one is in neither | A forgotten risky tool would really run in a trajcheck recording | One more line per tool |

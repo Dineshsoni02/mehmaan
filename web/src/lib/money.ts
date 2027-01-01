@@ -17,3 +17,9 @@ export function parseRupees(text: string): number | null {
   if (!match) return null;
   return Number(match[1]) * 100 + Number((match[2] ?? "").padEnd(2, "0"));
 }
+
+/** 25050 to "250.50": the same digits, for an input. */
+export function plainAmount(hundredths: number): string {
+  const text = String(hundredths).padStart(3, "0");
+  return text.endsWith("00") ? text.slice(0, -2) : `${text.slice(0, -2)}.${text.slice(-2)}`;
+}

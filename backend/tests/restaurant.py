@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 from functools import lru_cache
 from typing import Any
 
@@ -11,9 +13,9 @@ import httpx
 from sqlalchemy import Connection, Engine, insert, select, text
 
 from app.config import Settings
-from app.models import MenuItem, StaffUser, Tenant
+from app.models import MenuItem, Offer, StaffUser, Tenant
 from app.security import TableToken, hash_password
-from app.seed import create_tenant, seed_menu, seed_tables, set_tenant
+from app.seed import create_tenant, seed_menu, seed_policies, seed_tables, set_tenant
 
 ORIGIN = "http://testserver.local"
 PASSWORD = "correct horse battery"
@@ -61,6 +63,7 @@ class Restaurant:
             tenant_id = create_tenant(conn, slug, name_en=f"Kitchen {slug}")
             seed_menu(conn, tenant_id)
             tables = seed_tables(conn, tenant_id)
+            seed_policies(conn, tenant_id)
             conn.execute(
                 insert(StaffUser),
                 [
@@ -83,6 +86,11 @@ class Restaurant:
     async def close(self) -> None:
         for client in self.clients:
             await client.aclose()
+        # In a thread: this waits for locks that the server may hold, and the server runs on
+        # the same event loop.
+        await asyncio.to_thread(self._delete)
+
+    def _delete(self) -> None:
         with self.engine.begin() as conn:
             set_tenant(conn, self.tenant_id)
             conn.execute(Tenant.__table__.delete().where(Tenant.id == self.tenant_id))  # type: ignore[attr-defined]
@@ -121,6 +129,22 @@ class Restaurant:
         response = await client.post("/api/diner/session", json={"token": self.token(label)})
         assert response.status_code == 200, response.text
         return client
+
+
+def make_offer(r: Restaurant, **values: Any) -> str:
+    """An offer that runs now, unless `values` say otherwise. Returns its ID."""
+    now = datetime.now(UTC)
+    row = {
+        "tenant_id": r.tenant_id,
+        "name_en": "House offer",
+        "name_hi": "हमारा ऑफ़र",
+        "starts_at": now - timedelta(hours=1),
+        "ends_at": now + timedelta(hours=1),
+        **values,
+    }
+    with r.engine.begin() as conn:
+        set_tenant(conn, r.tenant_id)
+        return str(conn.execute(insert(Offer).values(**row).returning(Offer.id)).scalar_one())
 
 
 async def fill(

@@ -7,6 +7,7 @@ import { useLang } from "@/lib/i18n";
 import { Settings } from "@/lib/schemas";
 import { errorText } from "@/lib/strings";
 import { useMe, useResource } from "../shell";
+import { AssistantSwitch, HouseInfo } from "./assistant";
 
 export default function SettingsPage() {
   const { t } = useLang();
@@ -27,8 +28,10 @@ export default function SettingsPage() {
   }
   const now = settings.data;
   return (
-    <main className="mx-auto max-w-lg px-4 py-4">
-      <h1 className="display pb-4 text-xl">{t.settings}</h1>
+    <main className="mx-auto flex max-w-lg flex-col gap-4 px-4 py-4">
+      <h1 className="display text-xl">{t.settings}</h1>
+      {!owner && <Notice>{t.ownerOnlyNote}</Notice>}
+      <AssistantSwitch owner={owner} />
       <form
         className="flex flex-col gap-5 rounded-lg bg-surface p-5"
         onSubmit={async (event) => {
@@ -55,7 +58,6 @@ export default function SettingsPage() {
           setBusy(false);
         }}
       >
-        {!owner && <Notice>{t.ownerOnlyNote}</Notice>}
         <fieldset disabled={!owner} className="flex flex-col gap-5">
           <Field label={t.timeoutLabel} hint={t.timeoutHint}>
             {(p) => (
@@ -78,6 +80,7 @@ export default function SettingsPage() {
           )}
         </fieldset>
       </form>
+      <HouseInfo owner={owner} />
     </main>
   );
 }

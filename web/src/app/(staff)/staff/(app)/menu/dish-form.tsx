@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Button, Field, inputClass, Notice } from "@/components/ui";
 import { api } from "@/lib/api";
 import { useLang } from "@/lib/i18n";
-import { parseRupees } from "@/lib/money";
+import { parseRupees, plainAmount } from "@/lib/money";
 import { StaffItem, type Category } from "@/lib/schemas";
 import { errorText } from "@/lib/strings";
 
@@ -158,10 +158,4 @@ export function DishForm({
       </div>
     </form>
   );
-}
-
-/** 25050 to "250.50": the same digits, for an input. */
-function plainAmount(hundredths: number): string {
-  const text = String(hundredths).padStart(3, "0");
-  return text.endsWith("00") ? text.slice(0, -2) : `${text.slice(0, -2)}.${text.slice(-2)}`;
 }

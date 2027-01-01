@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 import io
+import itertools
 import json
 import logging
+import os
 import re
 import subprocess
+import sys
 import time
 import uuid
 from collections.abc import Awaitable, Callable
@@ -17,7 +20,7 @@ import pytest
 from app.config import Settings
 from app.logs import JsonFormatter
 from app.security import TableToken
-from conftest import serve
+from conftest import free_port, serve, until_up
 from restaurant import ORIGIN, PASSWORD, Restaurant
 from test_tenancy import NO_SESSION_NEEDED, api_routes, sample_ids
 
@@ -138,7 +141,7 @@ async def test_X_SEC_03_limits_per_session_and_per_address(
         update={
             "rate_session_per_min": 5,
             "rate_ip_per_min": 40,
-            "client_ip_header": "x-real-client",
+            "trusted_proxies": "127.0.0.1, 10.0.0.0/8",
         }
     )
     async with serve(low) as url:
@@ -152,10 +155,17 @@ async def test_X_SEC_03_limits_per_session_and_per_address(
         assert (await two.get("/api/diner/session")).status_code == 200
 
         # A flood with a new fake cookie each time still meets the address limit.
+        # The client writes the start of the header; our proxies write the end.
+        fake_start = itertools.count(1)
+
         async def hit(address: str) -> int:
             fake = {"Cookie": f"mh_diner={uuid.uuid4().hex}.{uuid.uuid4().hex}"}
             r = await rest.browser().get(
-                "/api/diner/session", headers={"X-Real-Client": address, **fake}
+                "/api/diner/session",
+                headers={
+                    "X-Forwarded-For": f"198.51.100.{next(fake_start)}, {address}, 10.1.1.1",
+                    **fake,
+                },
             )
             return r.status_code
 
@@ -163,6 +173,42 @@ async def test_X_SEC_03_limits_per_session_and_per_address(
         assert codes[:40] == [401] * 40
         assert 429 in codes[40:]
         assert await hit("203.0.113.6") == 401
+
+
+async def test_X_SEC_03_a_made_up_client_address_changes_nothing(
+    rest: Restaurant, settings: Settings
+) -> None:
+    """The default trusts no proxy. Run through the real start command, because the web
+    server has a header rule of its own that must be off."""
+    port = free_port()
+    env = {
+        **os.environ,
+        "DATABASE_URL": settings.database_url.get_secret_value(),
+        "TABLE_TOKEN_KEY": settings.table_token_key.get_secret_value(),
+        "WEB_ORIGIN": settings.web_origin,
+        "RATE_IP_PER_MIN": "20",
+        "TRUSTED_PROXIES": "",
+        "API_PORT": str(port),
+    }
+    process = subprocess.Popen(  # noqa: ASYNC220 - returns at once
+        [sys.executable, "-m", "app.server"], env=env
+    )
+    try:
+        async with httpx.AsyncClient(base_url=f"http://127.0.0.1:{port}") as client:
+            await until_up(client)
+            codes = [
+                (
+                    await client.get(
+                        "/api/diner/session", headers={"X-Forwarded-For": f"203.0.113.{i}"}
+                    )
+                ).status_code
+                for i in range(30)
+            ]
+    finally:
+        process.terminate()
+        process.wait(timeout=10)
+    assert codes[:20] == [401] * 20
+    assert 429 in codes[20:], "a new fake address each time must not reset the limit"
 
 
 async def test_X_SEC_03_login_attempts_are_limited(rest: Restaurant, settings: Settings) -> None:

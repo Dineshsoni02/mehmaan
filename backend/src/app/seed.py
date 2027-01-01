@@ -4,6 +4,7 @@ superuser, so FORCE ROW LEVEL SECURITY applies here too and the tenant must be s
 from __future__ import annotations
 
 import uuid
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import Connection, insert, select, text
 
@@ -13,13 +14,15 @@ from app.models import (
     MenuItem,
     MenuOption,
     MenuOptionGroup,
+    Offer,
+    Policy,
     StaffUser,
     Tenant,
     TenantCounter,
     TenantDirectory,
 )
 from app.security import hash_password
-from app.seed_data import MENU, RESTAURANT_EN, RESTAURANT_HI, TABLES
+from app.seed_data import MENU, POLICIES, RESTAURANT_EN, RESTAURANT_HI, TABLES, Category
 
 
 def set_tenant(conn: Connection, tenant_id: uuid.UUID) -> None:
@@ -43,9 +46,9 @@ def create_tenant(
     return tenant_id
 
 
-def seed_menu(conn: Connection, tenant_id: uuid.UUID) -> None:
+def seed_menu(conn: Connection, tenant_id: uuid.UUID, menu: tuple[Category, ...] = MENU) -> None:
     set_tenant(conn, tenant_id)
-    for c_pos, category in enumerate(MENU):
+    for c_pos, category in enumerate(menu):
         category_id = uuid.uuid4()
         conn.execute(
             insert(MenuCategory).values(
@@ -106,6 +109,59 @@ def seed_menu(conn: Connection, tenant_id: uuid.UUID) -> None:
                         for o_pos, option in enumerate(group.options)
                     ],
                 )
+
+
+def seed_policies(conn: Connection, tenant_id: uuid.UUID) -> None:
+    set_tenant(conn, tenant_id)
+    conn.execute(
+        insert(Policy),
+        [
+            {
+                "tenant_id": tenant_id,
+                "position": n,
+                "title_en": p.en,
+                "title_hi": p.hi,
+                "body_en": p.body_en,
+                "body_hi": p.body_hi,
+            }
+            for n, p in enumerate(POLICIES)
+        ],
+    )
+
+
+def seed_offers(conn: Connection, tenant_id: uuid.UUID) -> None:
+    """Two offers for the demo: one for the whole cart, one for a single category."""
+    set_tenant(conn, tenant_id)
+    sweets = conn.scalar(
+        select(MenuCategory.id).where(
+            MenuCategory.tenant_id == tenant_id, MenuCategory.name_en == "Sweets and drinks"
+        )
+    )
+    now = datetime.now(UTC)
+    shared = {"tenant_id": tenant_id, "starts_at": now, "ends_at": now + timedelta(days=365)}
+    conn.execute(
+        insert(Offer),
+        [
+            {
+                **shared,
+                "name_en": "10% off from ₹600",
+                "name_hi": "₹600 से ऊपर 10% की छूट",
+                "percent_bp": 1000,
+                "max_discount_paise": 20000,
+                "min_subtotal_paise": 60000,
+                "category_id": None,
+            },
+            {
+                **shared,
+                "name_en": "A fifth off sweets and drinks",
+                "name_hi": "मीठे और पेय पर 20% की छूट",
+                "percent_bp": 2000,
+                "max_discount_paise": None,
+                "min_subtotal_paise": 0,
+                "category_id": sweets,
+            },
+        ],
+    )
 
 
 def seed_tables(conn: Connection, tenant_id: uuid.UUID) -> dict[str, uuid.UUID]:

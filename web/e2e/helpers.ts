@@ -77,6 +77,7 @@ export async function sendOrder(page: Page) {
   await page.getByRole("button", { name: /^View order/ }).click();
   await page.getByRole("button", { name: /^Send order/ }).click();
   await expect(page.getByRole("dialog", { name: "Your table's orders" })).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(1); // the cart sheet has slid away
 }
 
 export const closeSheet = (page: Page) => page.getByRole("dialog").getByRole("button", { name: "Close" }).click();

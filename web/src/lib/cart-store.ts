@@ -68,6 +68,11 @@ export class CartStore {
     }
   }
 
+  async setOffer(offer_id: string | null) {
+    await this.sending;
+    this.set({ cart: await api("/api/diner/cart/offer", { method: "PUT", body: { offer_id }, schema: Cart }) });
+  }
+
   async refresh() {
     await this.sending;
     this.set({ cart: await api("/api/diner/cart", { schema: Cart }) });

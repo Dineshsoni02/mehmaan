@@ -4,7 +4,7 @@ Ordering by QR code for restaurants. Diners scan the code on their table, browse
 
 Everything here is made up: the restaurant "Imli Lantern", its menu and its accounts.
 
-Status: milestones M0 to M2 of the plan. Ordering works completely without AI. The assistant comes in M3. Progress and test results are in `docs/reports/`.
+Status: milestones M0 to M3 of the plan. Ordering works completely without AI. With an API key, an assistant helps to choose and fills the cart; the guest still sends the order with a tap. How well it does that with a real model has **not been measured** (`docs/EVALS.md`). Progress and test results are in `docs/reports/`.
 
 ## Run it
 
@@ -39,6 +39,16 @@ make shots    # pictures of every screen in web/.shots
 ```
 
 The tests use a real Postgres with their own databases, and a real browser. They need no API key and do not touch the development data.
+
+## The assistant (optional)
+
+Without a key it is off and its button is hidden. To turn it on, put `ANTHROPIC_API_KEY` in `.env` and start again. Each restaurant can spend at most 1 US dollar per day (`AI_DAILY_CAP_CENTS`).
+
+```bash
+make search-model   # 135 MB: lets it find dishes by meaning, on your machine
+make eval-search    # measures the search; no key needed
+make eval-model     # measures the assistant; needs a key, costs at most 50 cents
+```
 
 ## If a port is taken
 

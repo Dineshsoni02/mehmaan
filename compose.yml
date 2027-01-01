@@ -1,4 +1,5 @@
 # Stage 0 of the Docker plan: only Postgres runs in a container.
+# COMPOSE_PROJECT_NAME in .env overrides the name, so a second copy gets its own containers.
 name: mehmaan
 services:
   db:

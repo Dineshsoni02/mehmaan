@@ -8,6 +8,7 @@ flowchart LR
   A --> D[(Postgres)]
   K[Worker] --> D
   D -- NOTIFY --> A
+  A -. "only with a key" .-> M[Model provider]
 ```
 
 - **Web** (`web/`): Next.js. Renders the diner's first page with data in it, and passes `/api/*` on to the API, so the browser sees one origin.
@@ -53,6 +54,31 @@ Server-sent events. Each restaurant has a counter that is raised inside the tran
 
 The stream sends a beat every 5 seconds. A screen that hears nothing for 12 seconds shows a banner and reconnects with the last number it saw. On every connect it also reads the whole list again, so nothing can be missed, however long it was away. Each beat also checks that the session is still valid.
 
+## The assistant
+
+```mermaid
+flowchart LR
+  B[begin] --> R{route}
+  R --> S[menu / order / support]
+  S <--> T[tools]
+  R --> P[call a person]
+  R --> O[off topic]
+  S --> C[close]
+  P --> C
+  O --> C
+```
+
+1. `POST /api/diner/chat/messages` stores the message and answers at once. A runner in the API process takes waiting messages, one at a time per chat, under a lease, so two API processes cannot answer the same one.
+2. The router picks a skill. A skill may call only its own tools (`app/ai/tools.py`). Who is asking comes from the session, never from the model.
+3. The model's words pass `app/ai/say.py` by the sentence. What is shown is stored as an event, and the phone reads the events as a stream with numbers.
+4. `close` adds what code must say: the real total, the allergen facts.
+
+Every model call goes through `app/ai/guard.py`: switch, daily cap, time limit, one retry, pause after failures. When the guard says no, the chat says that the assistant is unavailable, and the menu works as always.
+
+Memory is LangGraph's Postgres store in the schema `assistant_memory`. Prompts are files in `app/prompts/`, and the trace of each answer names their versions.
+
+**Search vectors** are made by the API process, which has the model loaded, once a minute for dishes that changed.
+
 ## Money
 
-Integers in paise. Tax is added up per rate; CGST and SGST are half each, rounded half up. The total is rounded to the nearest rupee, and the difference is shown as its own line.
+Integers in paise. Tax is added up per rate; CGST and SGST are half each, rounded half up. An offer is taken off before tax, spread over the dishes it covers. The total is rounded to the nearest rupee, and the difference is shown as its own line.

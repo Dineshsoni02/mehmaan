@@ -176,7 +176,7 @@ async def test_M_RT_02_stream_recovers_after_the_database_was_away(
             assert (await stream.next())["data"]["order_id"] == o["id"]
 
 
-async def test_X_OPS_01_readiness_also_needs_the_worker(
+async def test_X_OPS_01_a_dead_worker_has_its_own_signal(
     settings: Settings, http: httpx.AsyncClient, rest: Restaurant
 ) -> None:
     db = Database(settings)
@@ -189,7 +189,12 @@ async def test_X_OPS_01_readiness_also_needs_the_worker(
         }
         rest.sql("UPDATE worker_heartbeats SET beat_at = now() - interval '1 minute'")
         stale = await http.get("/readyz")
-        assert (stale.status_code, stale.json()["worker"]) == (503, "down")
+        assert stale.status_code == 200, "ordering still works, so the API stays in service"
+        assert stale.json() == {"status": "degraded", "database": "up", "worker": "down"}
+        alarm = await http.get("/workerz")
+        assert (alarm.status_code, alarm.json()) == (503, {"worker": "down"})
+        await beat(db)
+        assert (await http.get("/workerz")).status_code == 200
     finally:
         await db.close()
 
@@ -240,7 +245,7 @@ async def test_worker_tidies_up_only_what_is_finished(rest: Restaurant, settings
     rest.sql("UPDATE idempotency_keys SET created_at = now() - interval '3 days'")
     db = Database(settings)
     try:
-        await run_once(db, with_tidy=True)
+        await run_once(db, settings, with_tidy=True)
     finally:
         await db.close()
     still_open = {

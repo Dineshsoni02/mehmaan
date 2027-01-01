@@ -1,8 +1,10 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { DishArt } from "@/components/dish-art";
 import { DietMark } from "@/components/dish-marks";
+import { Icon } from "@/components/icons";
 import { Blank, Button, Field, IconButton, inputClass, Sheet, Switch, useToast } from "@/components/ui";
 import { api } from "@/lib/api";
 import { useLang } from "@/lib/i18n";
@@ -69,14 +71,20 @@ export default function MenuPage() {
     <main className="mx-auto max-w-5xl px-4 py-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="display text-xl">{t.menu}</h1>
-        {owner && (
-          <div className="flex gap-2">
-            <Button onClick={() => setAddingSection(true)}>{t.addSection}</Button>
+        <div className="flex flex-wrap gap-2">
+          <Link
+            href="/staff/offers"
+            className="optical inline-flex min-h-11 items-center gap-2 rounded-md border border-control bg-surface px-4 text-sm font-semibold"
+          >
+            <Icon name="tag" size={18} /> {t.offers}
+          </Link>
+          {owner && <Button onClick={() => setAddingSection(true)}>{t.addSection}</Button>}
+          {owner && (
             <Button look="primary" onClick={() => setEditing("new")}>
               {t.addDish}
             </Button>
-          </div>
-        )}
+          )}
+        </div>
       </div>
       <input
         type="search"

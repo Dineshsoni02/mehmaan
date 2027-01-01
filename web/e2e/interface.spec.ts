@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import type { Locator, Page } from "@playwright/test";
-import { add, closeSheet, device, expect, PHONE, scan, sendOrder, signIn, TABLET, TABLET_TALL, test } from "./helpers";
+import { add, closeSheet, createRestaurant, device, expect, PHONE, scan, sendOrder, signIn, TABLET, TABLET_TALL, test } from "./helpers";
 
 /** Nothing wider than the screen, no cut-off text, no two controls on top of each other. */
 async function checkLayout(page: Page, where: string) {
@@ -25,10 +25,21 @@ async function checkLayout(page: Page, where: string) {
       }
       return scope;
     };
+    /** The part that can be seen: what a list has scrolled out of view lies under nothing. */
+    const visible = (e: Element) => {
+      let { left, right, top, bottom } = e.getBoundingClientRect();
+      for (let p = e.parentElement; p && p !== scope; p = p.parentElement) {
+        if (getComputedStyle(p).overflowY !== "auto") continue;
+        const frame = p.getBoundingClientRect();
+        [left, right] = [Math.max(left, frame.left), Math.min(right, frame.right)];
+        [top, bottom] = [Math.max(top, frame.top), Math.min(bottom, frame.bottom)];
+      }
+      return { left, right, top, bottom };
+    };
     const controls = [...scope.querySelectorAll<HTMLElement>("button, a[href], input, select")]
       .filter((e) => e.checkVisibility({ opacityProperty: true }))
-      .map((e) => ({ e, box: e.getBoundingClientRect(), layer: layer(e) }))
-      .filter((c) => c.box.width > 0);
+      .map((e) => ({ e, box: visible(e), layer: layer(e) }))
+      .filter((c) => c.box.right > c.box.left && c.box.bottom > c.box.top);
     controls.forEach((a, i) => {
       for (const b of controls.slice(i + 1)) {
         if (a.layer !== b.layer || a.e.contains(b.e) || b.e.contains(a.e)) continue;
@@ -85,9 +96,41 @@ for (const scheme of ["light", "dark"] as const) {
       await phone.setViewportSize(TABLET_TALL);
       await check(phone, "orders, tablet");
     });
+
+    test(`X-UI-01 X-UI-04 chat and offers, ${scheme}, ${lang}`, async ({ browser }) => {
+      const r = await createRestaurant({
+        offer: { name_en: "Ten percent off everything", name_hi: "पूरे मेन्यू पर दस प्रतिशत", percent_bp: 1000, max_discount_paise: 10000 },
+      });
+      const phone = await device(browser, PHONE, { colorScheme: scheme, reducedMotion: "reduce" });
+      await scan(phone, r, "4");
+      if (lang === "hi") await phone.getByRole("button", { name: /Show in Hindi/ }).click();
+      await phone.getByRole("button", { name: lang === "hi" ? "पूछें" : "Ask", exact: true }).click();
+      await check(phone, "chat, empty");
+      const ask = async (text: string) => {
+        await phone.getByRole("dialog").getByRole("textbox").fill(text);
+        await phone.keyboard.press("Enter");
+      };
+      await ask(lang === "hi" ? "कुछ तीखा पनीर वाला" : "Something spicy with paneer");
+      await expect(phone.getByText(lang === "hi" ? /जोड़ सकता हूँ/ : /I can add one/)).toBeVisible();
+      await ask(lang === "hi" ? "दो बटर नान और एक दाल मखनी" : "Two butter naan and one dal makhani");
+      const send = phone.getByRole("button", { name: lang === "hi" ? /^देखकर भेजें/ : /^Check and send/ });
+      await expect(send).toBeVisible();
+      await expect(phone.getByText(lang === "hi" ? /^हो गया/ : /^Done\./)).toBeVisible();
+      await check(phone, "chat, phone");
+      await phone.setViewportSize(TABLET_TALL);
+      await check(phone, "chat, tablet");
+      await phone.setViewportSize(PHONE);
+      await send.click();
+      await phone.getByRole("button", { name: lang === "hi" ? /^ऑफ़र लगाएँ/ : /^Use the offer/ }).click();
+      await expect(phone.getByText(/^−₹/)).toBeVisible();
+      await check(phone, "cart with an offer");
+    });
   }
 
-  for (const lang of ["en", "hi"]) test(`X-UI-01 X-UI-04 staff screens, ${scheme}, ${lang}`, async ({ browser, restaurant }) => {
+  for (const lang of ["en", "hi"]) test(`X-UI-01 X-UI-04 staff screens, ${scheme}, ${lang}`, async ({ browser }) => {
+    const restaurant = await createRestaurant({
+      offer: { name_en: "Ten percent off everything", name_hi: "पूरे मेन्यू पर दस प्रतिशत", percent_bp: 1000, max_discount_paise: 10000 },
+    });
     const phone = await device(browser, PHONE);
     for (const [table, dishes] of [["4", ["Dal makhani", "Kulfi"]], ["7", ["Masala chai"]], ["5", ["Butter naan"]]] as const) {
       await phone.context().clearCookies();
@@ -95,6 +138,11 @@ for (const scheme of ["light", "dark"] as const) {
       for (const dish of dishes) await add(phone, dish, dish === "Butter naan" ? ["Extra butter"] : []);
       await sendOrder(phone);
     }
+    await closeSheet(phone);
+    await phone.getByRole("button", { name: "Ask", exact: true }).click();
+    await phone.getByRole("dialog").getByRole("textbox").fill("My naan is cold, I want a refund");
+    await phone.keyboard.press("Enter");
+    await expect(phone.getByText(/told|staff/i).last()).toBeVisible();
     const page = await device(browser, TABLET, { reducedMotion: "reduce" });
     await page.goto(`/staff/login?r=${restaurant.slug}`);
     await page.context().addCookies([{ name: "mh_staff_theme", value: scheme, url: page.url() }]);
@@ -104,7 +152,7 @@ for (const scheme of ["light", "dark"] as const) {
     await page.getByRole("button", { name: "Accept: Table 7" }).click();
     await expect(page.getByRole("button", { name: "Start cooking: Table 7" })).toBeVisible();
     await page.context().addCookies([{ name: "mh_staff_lang", value: lang, url: page.url() }]);
-    for (const path of ["orders", "menu", "tables", "settings"]) {
+    for (const path of ["orders", "requests", "menu", "offers", "tables", "settings"]) {
       await page.goto(`/staff/${path}`);
       await expect(page.getByRole("heading", { level: 1 })).toBeAttached();
       for (const size of [TABLET, TABLET_TALL, PHONE]) {

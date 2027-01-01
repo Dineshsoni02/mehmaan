@@ -6,6 +6,7 @@ An existing .env is never overwritten: only missing names are added.
 
 from __future__ import annotations
 
+import hashlib
 import os
 import secrets
 from pathlib import Path
@@ -34,7 +35,11 @@ def main() -> None:
     app = pick("DB_APP_PASSWORD", secrets.token_hex(24))
     db_name = pick("DB_NAME", "mehmaan")
     host = f"127.0.0.1:{db_port}"
+    # Two copies of this folder must not share containers. A copy set up before this line
+    # existed keeps its old name, and with it its data.
+    here = hashlib.sha256(str(ENV.parent).encode()).hexdigest()[:8]
     wanted = {
+        "COMPOSE_PROJECT_NAME": "mehmaan" if current else f"mehmaan-{here}",
         "DB_PORT": db_port,
         "API_PORT": api_port,
         "WEB_PORT": web_port,
@@ -52,8 +57,9 @@ def main() -> None:
         "WEB_ORIGIN": f"http://localhost:{web_port}",
         "API_INTERNAL_URL": f"http://127.0.0.1:{api_port}",
         "COOKIE_SECURE": "false",
-        # Set by the Next.js server here. In production: the header your edge overwrites.
-        "CLIENT_IP_HEADER": "x-forwarded-for",
+        # Nothing sits in front of Next.js here, so X-Forwarded-For could be made up.
+        # In production: the addresses of your proxies and of the Next.js server.
+        "TRUSTED_PROXIES": "",
         "SEED_OWNER_PASSWORD": secrets.token_urlsafe(12),
         "SEED_STAFF_PASSWORD": secrets.token_urlsafe(12),
     }

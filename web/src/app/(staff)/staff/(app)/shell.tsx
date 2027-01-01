@@ -92,8 +92,10 @@ function Frame({ me, children }: { me: Me; children: React.ReactNode }) {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  const pages: { href: string; label: string; icon: IconName }[] = [
-    { href: "/staff/orders", label: t.board, icon: "orders" },
+  const asking = board.tickets.filter((x) => !x.closed_at).length;
+  const pages: { href: string; label: string; icon: IconName; count?: number; counted?: string }[] = [
+    { href: "/staff/orders", label: t.board, icon: "orders", count: waiting, counted: t.columns.new },
+    { href: "/staff/requests", label: t.requests, icon: "hand", count: asking, counted: t.requestsOpen(asking) },
     { href: "/staff/menu", label: t.menu, icon: "book" },
     { href: "/staff/tables", label: t.tables, icon: "table" },
     { href: "/staff/settings", label: t.settings, icon: "cog" },
@@ -110,6 +112,7 @@ function Frame({ me, children }: { me: Me; children: React.ReactNode }) {
 
   const commands: Command[] = [
     ...pages.map((p) => ({ label: p.label, icon: p.icon, run: () => router.push(p.href) })),
+    { label: t.offers, icon: "tag", run: () => router.push("/staff/offers") },
     { label: t.printCodes, icon: "print", run: () => router.push("/staff/codes") },
     { label: t.signOut, icon: "out", run: signOut },
   ];
@@ -133,10 +136,10 @@ function Frame({ me, children }: { me: Me; children: React.ReactNode }) {
                 <span className={`grid h-8 w-14 place-items-center rounded-full ${on ? "bg-leaf-soft" : ""}`}>
                   <Icon name={p.icon} />
                 </span>
-                {p.icon === "orders" && waiting > 0 && (
+                {!!p.count && (
                   <span className="tnum optical absolute top-1 left-1/2 ml-3 min-w-6 rounded-full bg-chilli px-1.5 text-center text-xs font-bold text-on-chilli">
-                    {waiting}
-                    <span className="sr-only"> {t.columns.new}</span>
+                    {p.count}
+                    <span className="sr-only"> {p.counted}</span>
                   </span>
                 )}
                 {p.label}

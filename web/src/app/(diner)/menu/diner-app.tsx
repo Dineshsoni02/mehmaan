@@ -3,6 +3,7 @@
 import { AnimatePresence } from "motion/react";
 import * as m from "motion/react-m";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { z } from "zod";
 import { Amount } from "@/components/amount";
 import { DishDetails, OptionPicker } from "@/components/dish-sheet";
 import { Icon } from "@/components/icons";
@@ -10,20 +11,31 @@ import { MenuBrowser } from "@/components/menu-browser";
 import { Stepper } from "@/components/stepper";
 import { Blank, Button, LanguageButton, Sheet, ThemeButton, useToast } from "@/components/ui";
 import { api } from "@/lib/api";
+import { ChatFeed } from "@/lib/chat-feed";
 import { CartStore, countOf, quantityOf } from "@/lib/cart-store";
 import { useLang } from "@/lib/i18n";
 import { LiveFeed } from "@/lib/live";
 import { rupees } from "@/lib/money";
-import { Cart, DinerOrders, Menu, Visit, type DinerOrder, type Item } from "@/lib/schemas";
+import { Assistant, Cart, DinerOffer, DinerOrders, Menu, Visit, type DinerOrder, type Item } from "@/lib/schemas";
 import { errorText } from "@/lib/strings";
 import { useFeed } from "@/lib/use-live";
 import { CartPanel } from "./cart-panel";
+import { ChatPanel } from "./chat-panel";
 import { isProblem, OrdersPanel, statusText } from "./orders-panel";
 
-type Data = { visit: Visit; menu: Menu; cart: Cart; orders: DinerOrders };
+type Data = {
+  visit: Visit;
+  menu: Menu;
+  cart: Cart;
+  orders: DinerOrders;
+  offers: DinerOffer[];
+  assistant: Assistant["assistant"];
+};
 export type LiveOrders = DinerOrders & { skew: number };
 
 const getMenu = () => api("/api/diner/menu", { schema: Menu });
+const getOffers = () => api("/api/diner/offers", { schema: z.array(DinerOffer) });
+const getAssistant = async () => (await api("/api/diner/chat", { schema: Assistant })).assistant;
 async function getOrders(): Promise<LiveOrders> {
   const orders = await api("/api/diner/orders", { schema: DinerOrders });
   return { ...orders, skew: Date.parse(orders.now) - Date.now() };
@@ -37,13 +49,15 @@ export function DinerApp({ initial }: { initial: Data | null }) {
   const load = useCallback(async () => {
     setError(null);
     try {
-      const [visit, menu, cart, orders] = await Promise.all([
+      const [visit, menu, cart, orders, offers, assistant] = await Promise.all([
         api("/api/diner/session", { schema: Visit }),
         getMenu(),
         api("/api/diner/cart", { schema: Cart }),
         getOrders(),
+        getOffers(),
+        getAssistant(),
       ]);
-      setData({ visit, menu, cart, orders });
+      setData({ visit, menu, cart, orders, offers, assistant });
     } catch (e) {
       setError(e);
     }
@@ -70,7 +84,9 @@ function Ordering({ data }: { data: Data }) {
   const toast = useToast();
   const [menu, setMenu] = useState(data.menu);
   const [dish, setDish] = useState<string | null>(null);
-  const [panel, setPanel] = useState<"cart" | "orders" | null>(null);
+  const [panel, setPanel] = useState<"cart" | "orders" | "chat" | null>(null);
+  const [offers, setOffers] = useState(data.offers);
+  const [assistant, setAssistant] = useState(data.assistant);
   const [seen, setSeen] = useState<ReadonlySet<string>>(new Set());
 
   const [store] = useState(() => new CartStore(data.cart));
@@ -81,15 +97,28 @@ function Ordering({ data }: { data: Data }) {
     clearTimeout(menuTimer.current);
     menuTimer.current = setTimeout(() => {
       // If this fails the next change or reconnect tries again; submit checks anyway.
-      void Promise.all([getMenu().then(setMenu), store.refresh()]).catch(() => {});
+      void Promise.all([getMenu().then(setMenu), getOffers().then(setOffers), store.refresh()]).catch(() => {});
     }, 250);
   }, [store]);
   useEffect(() => () => clearTimeout(menuTimer.current), []);
+
+  const refreshAssistant = useCallback(() => void getAssistant().then(setAssistant).catch(() => {}), []);
+  const [chat] = useState(
+    () =>
+      new ChatFeed((event) => {
+        // The assistant changes the cart on the server; the screen reads it from there.
+        if (event.kind === "cart" || event.kind === "done") void store.refresh().catch(() => {});
+        if (event.kind === "failed") refreshAssistant();
+      }),
+  );
+  useEffect(() => chat.start(), [chat]);
+  const talk = useSyncExternalStore(chat.subscribe, chat.get, chat.get);
 
   const live = useFeed(
     () =>
       new LiveFeed<LiveOrders>("/api/diner/stream", getOrders, { ...data.orders, skew: 0 }, (kind) => {
         if (kind === "menu") refreshMenu();
+        if (kind === "assistant") refreshAssistant();
       }),
   );
   useEffect(() => {
@@ -180,6 +209,21 @@ function Ordering({ data }: { data: Data }) {
           ) : (
             !problem && orders.length > 0 && <StatusStrip order={orders[0]} onClick={showOrders} />
           )}
+          {/* Gone when the owner has switched it off; still there, with an explanation, when
+              it is only down for now. */}
+          {assistant !== "off" && (
+            <button
+              type="button"
+              onClick={() => {
+                refreshAssistant();
+                setPanel("chat");
+              }}
+              className="inline-flex min-h-13 items-center gap-2 self-start rounded-full bg-ink px-5 font-semibold text-bg shadow-card transition-transform duration-150 active:scale-[0.97]"
+            >
+              <Icon name="chat" size={22} />
+              <span className="optical">{t.askAssistant}</span>
+            </button>
+          )}
           <AnimatePresence>
             {cart.cart.item_count > 0 && (
               <m.button
@@ -201,11 +245,11 @@ function Ordering({ data }: { data: Data }) {
         </div>
       </div>
 
-      {item && <DishSheet key={item.id} item={item} store={store} onClose={() => setDish(null)} />}
       <Sheet open={panel === "cart"} onClose={() => setPanel(null)} title={t.yourOrder}>
         {panel === "cart" && (
           <CartPanel
             store={store}
+            offers={offers}
             onMenuChanged={refreshMenu}
             onSent={() => {
               void live.feed.refresh();
@@ -214,9 +258,25 @@ function Ordering({ data }: { data: Data }) {
           />
         )}
       </Sheet>
+      <Sheet open={panel === "chat"} onClose={() => setPanel(null)} title={t.assistant}>
+        {panel === "chat" && (
+          <ChatPanel
+            feed={chat}
+            events={talk.events}
+            lost={talk.lost}
+            menu={menu}
+            cart={cart.cart}
+            status={assistant}
+            action={action}
+            onOpenDish={(i) => setDish(i.id)}
+            onOpenCart={() => setPanel("cart")}
+          />
+        )}
+      </Sheet>
       <Sheet open={panel === "orders"} onClose={() => setPanel(null)} title={t.orders}>
         {live.data && <OrdersPanel data={live.data} lost={live.status === "lost"} onChanged={() => live.feed.refresh()} />}
       </Sheet>
+      {item && <DishSheet key={item.id} item={item} store={store} onClose={() => setDish(null)} />}
     </>
   );
 }

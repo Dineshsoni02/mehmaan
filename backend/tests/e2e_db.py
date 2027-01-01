@@ -9,13 +9,14 @@ from __future__ import annotations
 import json
 import os
 import sys
+from typing import Any
 
 from sqlalchemy import create_engine, text
 
 from app.config import Settings, sqlalchemy_url
 from app.seed import set_tenant
 from conftest import alembic, drop_and_create, with_db
-from restaurant import PASSWORD, Restaurant
+from restaurant import PASSWORD, Restaurant, make_offer
 
 E2E_DB = "mehmaan_test_e2e"
 
@@ -27,7 +28,9 @@ def prepare() -> None:
 
 
 def restaurant(changes: dict[str, object]) -> None:
-    """`changes`: columns of `tenants` to set, such as a short accept timeout."""
+    """`changes`: columns of `tenants` to set, such as a short accept timeout. And `offer`:
+    the values of an offer that runs now."""
+    offer: Any = changes.pop("offer", None)
     owner = with_db(os.environ["OWNER_DATABASE_URL"], E2E_DB)
     settings = Settings()
     engine = create_engine(sqlalchemy_url(owner))
@@ -40,6 +43,8 @@ def restaurant(changes: dict[str, object]) -> None:
                 text(f"UPDATE tenants SET {column} = :v WHERE id = :id"),
                 {"v": value, "id": r.tenant_id},
             )
+    if offer:
+        make_offer(r, **offer)
     links = {label: f"/t/{r.token(label)}" for label in r.tables}
     print(
         json.dumps(

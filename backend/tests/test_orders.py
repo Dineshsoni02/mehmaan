@@ -244,7 +244,7 @@ async def test_M_ORD_07_unanswered_order_times_out(rest: Restaurant, settings: S
     db = Database(settings)
     try:
         # Two workers at once, as during a rolling restart.
-        await asyncio.gather(*(run_once(db, with_tidy=False) for _ in range(2)))
+        await asyncio.gather(*(run_once(db, settings, with_tidy=False) for _ in range(2)))
     finally:
         await db.close()
     orders = {x["id"]: x for x in (await diner.get("/api/diner/orders")).json()["orders"]}

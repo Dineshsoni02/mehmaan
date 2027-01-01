@@ -1,4 +1,4 @@
-# Threat model (M0 to M2, before the assistant)
+# Threat model
 
 **Worth protecting:** orders and prices, one restaurant's data from another, staff accounts, a working kitchen.
 **Who might attack:** a bored guest, someone with a photo of a table code, a member of staff, another restaurant, a stranger on the internet.
@@ -18,12 +18,27 @@
 | Staff denying an action | Audit log the app can only add to | `test_M_ORD_06_staff_cancel...`, `test_security.py` |
 | Listening after sign-out | Each beat checks the session | `test_streams_end_when_the_session_does` |
 | Using up connections | 6 streams per session | `test_open_streams_are_limited_per_session` |
-| Injected scripts | React escapes text; strict Content-Security-Policy | Browser test for model output comes in M3 (X-SEC-04) |
+| Injected scripts | React escapes text; strict Content-Security-Policy; model text is never read as markup | X-SEC-04 |
 | Secrets in git | `.env` is ignored, gitleaks before commit and in CI | X-SEC-05 |
 
 ## Known gaps
 
-- **A visitor can forge `X-Forwarded-For`.** Measured on Next.js 16.5.3 with `curl -H 'X-Forwarded-For: 6.6.6.6'`: the value reaches the API unchanged. Local development uses that header, which is harmless on 127.0.0.1. In production set `CLIENT_IP_HEADER` to a header that the host always overwrites. If it is left empty, all visitors count as one address.
+- `X-Forwarded-For` is ignored unless the request comes from `TRUSTED_PROXIES`. Without that setting all visitors count as one address, which the loose limit per address allows for.
 - Anyone who scans a table's code during a visit sees that table's orders.
 - Rate limits are per API process.
-- The OWASP list for LLM applications follows in M3, with the assistant.
+- Nobody has attacked the assistant with a real model behind it. The tests play a model that has already been talked into misbehaving, and check that the code stops it.
+
+## OWASP Top 10 for LLM applications
+
+| Risk | Here | Test |
+|---|---|---|
+| Prompt injection | Assumed to succeed. Tools take no price, discount, table or restaurant; menu text is marked as data | M-INJ-01 to 04 |
+| Sensitive information | The prompt holds the menu and house texts, which guests may read anyway. No keys, no other tables | M-INJ-03, M-INJ-04 |
+| Supply chain | Versions and hashes locked; the search model pinned by commit and hash; `make audit` | CI |
+| Poisoned data | Only the owner can write the menu and house texts | `test_management.py` |
+| Output handling | Shown as text only | X-SEC-04 |
+| Too much agency | The assistant can only fill a cart; a tap sends it. A skill cannot call another skill's tools | M-AGT-01, `test_every_tool_is_either_risky_or_safe` |
+| Leaked system prompt | It contains nothing secret | M-INJ-04 |
+| Vector weaknesses | Vectors belong to a restaurant and have row-level security | X-TEN-01 |
+| Misinformation | Prices, totals, offers and allergens come from code. Other claims about food can still be wrong | M-AGT-03, 05, 06, 09 |
+| Unlimited use | Daily cap, step limit, message limit | X-LLM-02, X-LLM-04 |

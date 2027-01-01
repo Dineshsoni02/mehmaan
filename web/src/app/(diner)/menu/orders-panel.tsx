@@ -130,6 +130,17 @@ function OrderCard({ order, skew, onChanged }: { order: DinerOrder; skew: number
             <span className="tnum">{rupees(line.line_total_paise)}</span>
           </li>
         ))}
+        {order.totals.discount_paise > 0 && order.offer_name_en && (
+          <li className="flex gap-2 pt-1">
+            <span className="w-7 shrink-0">
+              <Icon name="tag" size={16} className="mt-0.5 text-leaf" />
+            </span>
+            <span className="min-w-0 flex-1">
+              {name({ name_en: order.offer_name_en, name_hi: order.offer_name_hi ?? order.offer_name_en })}
+            </span>
+            <span className="tnum">{rupees(-order.totals.discount_paise)}</span>
+          </li>
+        )}
       </ul>
 
       {!order.mine && at >= 0 && at < 4 && <p className="pt-3 text-sm text-muted">{t.fromOtherPhone}</p>}

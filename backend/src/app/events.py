@@ -7,8 +7,8 @@ import json
 import logging
 import uuid
 from collections import defaultdict
-from collections.abc import AsyncIterator, Awaitable, Callable
-from contextlib import suppress
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
+from contextlib import contextmanager, suppress
 
 import psycopg
 from sqlalchemy import func, insert, or_, select, text, update
@@ -21,6 +21,8 @@ from app.models import StreamEvent, TenantCounter
 log = logging.getLogger("app.events")
 CHANNEL = "mehmaan_events"
 MAX_STREAMS_PER_SESSION = 6
+# Kinds that every table may hear about: dishes and offers, and the assistant's switch.
+FOR_EVERYONE = ("menu", "assistant")
 
 
 async def emit(
@@ -70,7 +72,7 @@ class Hub:
 
     def __init__(self, db: Database) -> None:
         self._db = db
-        self._waiting: defaultdict[uuid.UUID, set[asyncio.Event]] = defaultdict(set)
+        self._waiting: defaultdict[str, set[asyncio.Event]] = defaultdict(set)
         self._open: defaultdict[str, int] = defaultdict(int)
         self._task: asyncio.Task[None] | None = None
 
@@ -94,7 +96,7 @@ class Hub:
                     await conn.execute(f"LISTEN {CHANNEL}")
                     self._wake_all()  # catch up on whatever was missed while away
                     async for note in conn.notifies():
-                        for event in self._waiting.get(uuid.UUID(note.payload), ()):
+                        for event in self._waiting.get(note.payload, ()):
                             event.set()
             except (psycopg.Error, OSError) as exc:
                 log.warning("listen connection lost", extra={"error": type(exc).__name__})
@@ -109,6 +111,22 @@ class Hub:
         """Before the response starts, while a refusal can still be a proper 429."""
         if self._open.get(session_key, 0) >= MAX_STREAMS_PER_SESSION:
             raise AppError(429, "slow_down", "Too many open screens.", retry_after_s=5)
+
+    @contextmanager
+    def listening(self, key: str, session_key: str) -> Iterator[asyncio.Event]:
+        """An event that is set whenever something new is announced for `key`."""
+        wake = asyncio.Event()
+        self._waiting[key].add(wake)
+        self._open[session_key] += 1
+        try:
+            yield wake
+        finally:
+            self._waiting[key].discard(wake)
+            if not self._waiting[key]:
+                del self._waiting[key]
+            self._open[session_key] -= 1
+            if not self._open[session_key]:
+                del self._open[session_key]
 
     async def stream(
         self,
@@ -126,10 +144,7 @@ class Hub:
         Every beat also reads the table, so a lost notification costs one beat at most,
         and re-checks the session, so signing out ends the stream.
         """
-        wake = asyncio.Event()
-        self._waiting[tenant_id].add(wake)
-        self._open[session_key] += 1
-        try:
+        with self.listening(str(tenant_id), session_key) as wake:
             yield "retry: 2000\n\n"
             while True:
                 wake.clear()
@@ -150,7 +165,7 @@ class Hub:
                         query = query.where(
                             or_(
                                 StreamEvent.table_session_id == table_session_id,
-                                StreamEvent.kind == "menu",
+                                StreamEvent.kind.in_(FOR_EVERYONE),
                             )
                         )
                     rows = (await db.scalars(query.order_by(StreamEvent.seq).limit(500))).all()
@@ -176,10 +191,3 @@ class Hub:
                     yield f"event: beat\nid: {after}\ndata: {{}}\n\n"
                 with suppress(TimeoutError):
                     await asyncio.wait_for(wake.wait(), timeout=beat_s)
-        finally:
-            self._waiting[tenant_id].discard(wake)
-            if not self._waiting[tenant_id]:
-                del self._waiting[tenant_id]
-            self._open[session_key] -= 1
-            if not self._open[session_key]:
-                del self._open[session_key]

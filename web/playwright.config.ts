@@ -11,7 +11,7 @@ export default defineConfig({
   testDir: "./e2e",
   outputDir: "./test-results",
   fullyParallel: true,
-  workers: process.env.CI ? 2 : 3,
+  workers: process.env.CI ? 2 : 1,
   // A test that only sometimes passes is a bug, so there are no retries.
   retries: 0,
   forbidOnly: !!process.env.CI,

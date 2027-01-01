@@ -80,6 +80,7 @@ export const DiningTable = z.object({
 
 const Totals = z.object({
   subtotal_paise: paise,
+  discount_paise: paise,
   cgst_paise: paise,
   sgst_paise: paise,
   round_off_paise: paise,
@@ -112,6 +113,15 @@ export const Cart = z.object({
   version: z.int(),
   item_count: z.int(),
   lines: z.array(CartLine),
+  offer: z
+    .object({
+      id: z.uuid(),
+      name_en: z.string(),
+      name_hi: z.string(),
+      min_subtotal_paise: paise,
+      problem: z.enum(["expired", "not_applicable", "below_minimum"]).nullable(),
+    })
+    .nullable(),
   totals: Totals,
 });
 
@@ -145,6 +155,8 @@ export const Order = z.object({
       line_total_paise: paise,
     }),
   ),
+  offer_name_en: z.string().nullable(),
+  offer_name_hi: z.string().nullable(),
   totals: Totals,
   submitted_at: z.string(),
   expires_at: z.string(),
@@ -182,6 +194,64 @@ export type Category = z.infer<typeof Category>;
 export type Menu = z.infer<typeof Menu>;
 export type StaffItem = z.infer<typeof StaffItem>;
 export type StaffMenu = z.infer<typeof StaffMenu>;
+export const Assistant = z.object({ assistant: z.enum(["on", "off", "unavailable"]) });
+
+export const DinerOffer = z.object({
+  id: z.uuid(),
+  name_en: z.string(),
+  name_hi: z.string(),
+  percent_bp: z.int().nullable(),
+  amount_paise: paise.nullable(),
+  max_discount_paise: paise.nullable(),
+  min_subtotal_paise: paise,
+  category_en: z.string().nullable(),
+  category_hi: z.string().nullable(),
+});
+
+export const Offer = z.object({
+  id: z.uuid(),
+  name_en: z.string(),
+  name_hi: z.string(),
+  percent_bp: z.int().nullable(),
+  amount_paise: paise.nullable(),
+  max_discount_paise: paise.nullable(),
+  min_subtotal_paise: paise,
+  category_id: z.uuid().nullable(),
+  starts_at: z.string(),
+  ends_at: z.string(),
+  active: z.boolean(),
+});
+
+export const Policy = z.object({
+  title_en: z.string(),
+  title_hi: z.string(),
+  body_en: z.string(),
+  body_hi: z.string(),
+});
+export const Policies = z.object({ policies: z.array(Policy) });
+
+export const AssistantSettings = z.object({
+  enabled: z.boolean(),
+  status: z.enum(["on", "off", "unavailable"]),
+  configured: z.boolean(),
+  spent_today_usd_cents: z.number(),
+  cap_usd_cents: z.int(),
+});
+
+export const Ticket = z.object({
+  id: z.uuid(),
+  kind: z.enum(["person", "complaint", "refund"]),
+  table: z.string(),
+  message: z.string(),
+  created_at: z.string(),
+  closed_at: z.string().nullable(),
+});
+
+export type Assistant = z.infer<typeof Assistant>;
+export type DinerOffer = z.infer<typeof DinerOffer>;
+export type Offer = z.infer<typeof Offer>;
+export type Policy = z.infer<typeof Policy>;
+export type Ticket = z.infer<typeof Ticket>;
 export type Visit = z.infer<typeof Visit>;
 export type Me = z.infer<typeof Me>;
 export type DiningTable = z.infer<typeof DiningTable>;

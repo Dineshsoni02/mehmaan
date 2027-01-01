@@ -75,7 +75,8 @@ class Database:
                 await conn.execute(
                     text(
                         "SELECT count(*) FROM pg_class c JOIN pg_namespace n"
-                        " ON n.oid = c.relnamespace WHERE n.nspname = 'public'"
+                        " ON n.oid = c.relnamespace"
+                        " WHERE n.nspname IN ('public', 'assistant_memory')"
                         " AND c.relkind IN ('r','p')"
                         " AND pg_has_role(current_user, c.relowner, 'MEMBER')"
                     )

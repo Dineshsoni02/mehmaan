@@ -17,6 +17,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app import offers
 from app.errors import AppError, not_found
 from app.events import emit
 from app.menu import OptionGroupOut, is_available, load_groups
@@ -25,6 +26,7 @@ from app.models import (
     CartLine,
     DiningTable,
     MenuItem,
+    Offer,
     Order,
     OrderEvent,
     OrderLine,
@@ -49,6 +51,7 @@ MAX_WAITING_PER_TABLE = 3
 
 class TotalsOut(BaseModel):
     subtotal_paise: int
+    discount_paise: int
     cgst_paise: int
     sgst_paise: int
     round_off_paise: int
@@ -76,11 +79,21 @@ class CartLineOut(BaseModel):
     available: bool
 
 
+class CartOffer(BaseModel):
+    id: uuid.UUID
+    name_en: str
+    name_hi: str
+    min_subtotal_paise: int
+    # Why it takes nothing off right now. None: it does.
+    problem: str | None
+
+
 class CartOut(BaseModel):
     id: uuid.UUID | None
     version: int
     item_count: int
     lines: list[CartLineOut]
+    offer: CartOffer | None
     totals: TotalsOut
 
 
@@ -104,6 +117,8 @@ class OrderOut(BaseModel):
     flags: list[str]
     item_count: int
     lines: list[OrderLineOut]
+    offer_name_en: str | None
+    offer_name_hi: str | None
     totals: TotalsOut
     submitted_at: datetime
     expires_at: datetime
@@ -172,12 +187,24 @@ async def _load_lines(db: AsyncSession, cart: Cart, *, lock_items: bool = False)
     return lines
 
 
-def _totals(lines: list[_Line]) -> TotalsOut:
-    result = totals(PricedLine(x.unit_paise, x.quantity, x.item.tax_rate_bp) for x in lines)
-    return TotalsOut(**vars(result))
+def _totals(lines: list[_Line], discount_paise: int) -> TotalsOut:
+    priced = [PricedLine(x.unit_paise, x.quantity, x.item.tax_rate_bp) for x in lines]
+    return TotalsOut(**vars(totals(priced, discount_paise)))
 
 
-def _cart_out(cart: Cart | None, lines: list[_Line]) -> CartOut:
+async def _offer(
+    db: AsyncSession, cart: Cart, lines: list[_Line]
+) -> tuple[Offer | None, int, str | None]:
+    """The offer on a cart, what it takes off, and why not."""
+    if cart.offer_id is None:
+        return None, 0, None
+    offer = await db.get_one(Offer, cart.offer_id)
+    priced = [(x.item.category_id, x.unit_paise * x.quantity) for x in lines]
+    return offer, *offers.worth(offer, priced, datetime.now(UTC))
+
+
+async def _cart_out(db: AsyncSession, cart: Cart | None, lines: list[_Line]) -> CartOut:
+    offer, discount, problem = await _offer(db, cart, lines) if cart else (None, 0, None)
     wanted = Counter[uuid.UUID]()
     for line in lines:
         wanted[line.item.id] += line.quantity
@@ -202,7 +229,16 @@ def _cart_out(cart: Cart | None, lines: list[_Line]) -> CartOut:
             )
             for x in lines
         ],
-        totals=_totals(lines),
+        offer=CartOffer(
+            id=offer.id,
+            name_en=offer.name_en,
+            name_hi=offer.name_hi,
+            min_subtotal_paise=offer.min_subtotal_paise,
+            problem=problem,
+        )
+        if offer
+        else None,
+        totals=_totals(lines, discount),
     )
 
 
@@ -216,7 +252,39 @@ def _open_cart(tenant_id: uuid.UUID, diner_session_id: uuid.UUID) -> Any:
 
 async def read_cart(db: AsyncSession, tenant_id: uuid.UUID, diner_session_id: uuid.UUID) -> CartOut:
     cart: Cart | None = await db.scalar(_open_cart(tenant_id, diner_session_id))
-    return _cart_out(cart, await _load_lines(db, cart) if cart else [])
+    return await _cart_out(db, cart, await _load_lines(db, cart) if cart else [])
+
+
+async def _own_cart(db: AsyncSession, tenant_id: uuid.UUID, diner_session_id: uuid.UUID) -> Cart:
+    """This phone's open cart, made if there is none, locked."""
+    query = _open_cart(tenant_id, diner_session_id).with_for_update()
+    cart: Cart | None = await db.scalar(query)
+    if cart is None:
+        await db.execute(
+            pg_insert(Cart)
+            .values(tenant_id=tenant_id, diner_session_id=diner_session_id)
+            .on_conflict_do_nothing()
+        )
+        cart = (await db.scalars(query)).one()
+    return cart
+
+
+async def set_offer(
+    db: AsyncSession,
+    tenant_id: uuid.UUID,
+    diner_session_id: uuid.UUID,
+    offer_id: uuid.UUID | None,
+) -> CartOut:
+    """Put one of the owner's offers on the cart, or take it off. An offer that is not
+    worth anything yet may stay: the cart says why, and it starts to count when it can."""
+    cart = await _own_cart(db, tenant_id, diner_session_id)
+    if offer_id is not None and offer_id not in {o.id for o in await offers.running(db, tenant_id)}:
+        raise not_found("Offer")
+    if cart.offer_id != offer_id:
+        cart.offer_id = offer_id
+        cart.version += 1
+    await db.flush()
+    return await _cart_out(db, cart, await _load_lines(db, cart))
 
 
 async def set_line(
@@ -232,15 +300,7 @@ async def set_line(
 
     It says "make it 3", not "add 1", so sending it twice is harmless.
     """
-    query = _open_cart(tenant_id, diner_session_id).with_for_update()
-    cart: Cart | None = await db.scalar(query)
-    if cart is None:
-        await db.execute(
-            pg_insert(Cart)
-            .values(tenant_id=tenant_id, diner_session_id=diner_session_id)
-            .on_conflict_do_nothing()
-        )
-        cart = (await db.scalars(query)).one()
+    cart = await _own_cart(db, tenant_id, diner_session_id)
     option_ids = sorted(set(option_ids))
     row = await db.scalar(
         select(CartLine).where(
@@ -288,7 +348,7 @@ async def set_line(
             row.quantity = quantity
         cart.version += 1
     await db.flush()
-    return _cart_out(cart, await _load_lines(db, cart))
+    return await _cart_out(db, cart, await _load_lines(db, cart))
 
 
 def _unavailable(items: list[MenuItem]) -> AppError:
@@ -384,7 +444,8 @@ async def submit_cart(
     }
     if short:
         raise _unavailable(list(short.values()))
-    sums = _totals(lines)
+    offer, discount, _ = await _offer(db, cart, lines)
+    sums = _totals(lines, discount)
     if sums.total_paise != expected_total_paise:
         raise AppError(
             409,
@@ -428,6 +489,8 @@ async def submit_cart(
         submitted_at=now,
         state_changed_at=now,
         expires_at=now + timedelta(seconds=tenant.accept_timeout_s),
+        offer_name_en=offer.name_en if offer and discount else None,
+        offer_name_hi=offer.name_hi if offer and discount else None,
         **sums.model_dump(),
     )
     db.add(order)
@@ -652,8 +715,11 @@ async def describe(db: AsyncSession, tenant_id: uuid.UUID, orders: list[Order]) 
             flags=o.flags,
             item_count=o.item_count,
             lines=lines.get(o.id, []),
+            offer_name_en=o.offer_name_en,
+            offer_name_hi=o.offer_name_hi,
             totals=TotalsOut(
                 subtotal_paise=o.subtotal_paise,
+                discount_paise=o.discount_paise,
                 cgst_paise=o.cgst_paise,
                 sgst_paise=o.sgst_paise,
                 round_off_paise=o.round_off_paise,

@@ -18,8 +18,7 @@ trap cleanup EXIT INT TERM
 docker compose up -d --wait db
 (cd backend && uv run --quiet alembic upgrade head && uv run --quiet python -m app.cli seed)
 
-(cd backend && exec uv run --quiet uvicorn app.main:create_app --factory \
-  --host 127.0.0.1 --port "$API_PORT" --reload --reload-dir src --timeout-graceful-shutdown 2) &
+(cd backend && RELOAD=1 exec uv run --quiet python -m app.server) &
 pids+=($!)
 (cd backend && exec uv run --quiet python -m app.worker) &
 pids+=($!)

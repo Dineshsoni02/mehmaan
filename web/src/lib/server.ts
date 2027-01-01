@@ -9,8 +9,8 @@ export async function serverGet<T>(path: string, schema: z.ZodType<T>): Promise<
   if (!api) return null;
   const incoming = await headers();
   const forward: Record<string, string> = { cookie: (await cookies()).toString() };
-  // So the API counts the visitor's address, not this server's.
-  for (const name of [process.env.CLIENT_IP_HEADER || "x-forwarded-for", "x-request-id"]) {
+  // Passed on as it came. The API believes it only from the proxies it was told about.
+  for (const name of ["x-forwarded-for", "x-request-id"]) {
     const value = incoming.get(name);
     if (value) forward[name] = value;
   }

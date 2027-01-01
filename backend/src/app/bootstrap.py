@@ -41,6 +41,9 @@ def bootstrap(admin_url: str, owner_url: str, app_url: str) -> None:
             )
 
     with psycopg.connect(admin_url, dbname=db_name, autocommit=True) as conn:
+        # Only a superuser may add `vector`; the migration role is not one.
+        conn.execute("CREATE EXTENSION IF NOT EXISTS vector")
+        conn.execute("CREATE EXTENSION IF NOT EXISTS pg_trgm")
         conn.execute("REVOKE ALL ON SCHEMA public FROM PUBLIC")
         conn.execute(sql.SQL("GRANT ALL ON SCHEMA public TO {}").format(sql.Identifier(OWNER_ROLE)))
         conn.execute(sql.SQL("GRANT USAGE ON SCHEMA public TO {}").format(sql.Identifier(APP_ROLE)))

@@ -13,13 +13,15 @@ import time
 import uuid
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import CursorResult, delete, exists, select, update
+from sqlalchemy import CursorResult, delete, exists, func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
-from app.config import get_settings
+from app.ai.memory import forget
+from app.config import Settings, get_settings
 from app.db import Database
 from app.logs import configure_logging, tenant_id_var
 from app.models import (
+    Conversation,
     DinerSession,
     IdempotencyKey,
     Order,
@@ -51,7 +53,7 @@ async def worker_alive(db: Database) -> bool:
     return last is not None and datetime.now(UTC) - last < STALE_AFTER
 
 
-async def tidy(db: Database, tenant_id: uuid.UUID) -> None:
+async def tidy(db: Database, tenant_id: uuid.UUID, settings: Settings) -> None:
     now = datetime.now(UTC)
     async with db.tenant_tx(tenant_id) as s:
         await s.execute(
@@ -65,6 +67,18 @@ async def tidy(db: Database, tenant_id: uuid.UUID) -> None:
                 IdempotencyKey.created_at < now - timedelta(days=2),
             )
         )
+        # Chats, with the assistant's memory of them, when they are old enough.
+        old = select(Conversation).where(
+            Conversation.tenant_id == tenant_id,
+            Conversation.created_at < now - timedelta(days=settings.retain_chat_days),
+        )
+        chats = (await s.scalars(old.limit(200))).all()
+        await forget(s, [c.thread_id for c in chats])
+        for chat in chats:
+            await s.delete(chat)
+        if settings.retain_records_days:
+            before = now - timedelta(days=settings.retain_records_days)
+            await s.execute(select(func.purge_records(before)))
         # A table nobody cleared: every phone's session has run out and nothing is cooking.
         closed = await s.execute(
             update(TableSession)
@@ -89,7 +103,7 @@ async def tidy(db: Database, tenant_id: uuid.UUID) -> None:
         log.info("closed old table visits", extra={"count": closed.rowcount})
 
 
-async def run_once(db: Database, *, with_tidy: bool) -> None:
+async def run_once(db: Database, settings: Settings, *, with_tidy: bool) -> None:
     async with db.no_tenant_tx() as s:
         tenants = (await s.scalars(select(TenantDirectory.tenant_id))).all()
     for tenant_id in tenants:
@@ -100,7 +114,7 @@ async def run_once(db: Database, *, with_tidy: bool) -> None:
             if count:
                 log.warning("orders timed out", extra={"count": count})
             if with_tidy:
-                await tidy(db, tenant_id)
+                await tidy(db, tenant_id, settings)
         except Exception:
             log.exception("work for one restaurant failed")
     tenant_id_var.set(None)
@@ -109,7 +123,8 @@ async def run_once(db: Database, *, with_tidy: bool) -> None:
 
 async def main() -> None:
     configure_logging()
-    db = Database(get_settings())
+    settings = get_settings()
+    db = Database(settings)
     await db.assert_safe_role()
     stop = asyncio.Event()
     for name in (signal.SIGTERM, signal.SIGINT):
@@ -119,7 +134,7 @@ async def main() -> None:
     while not stop.is_set():
         due = time.monotonic() - last_tidy > 60
         try:
-            await run_once(db, with_tidy=due)
+            await run_once(db, settings, with_tidy=due)
             if due:
                 last_tidy = time.monotonic()
         except Exception:

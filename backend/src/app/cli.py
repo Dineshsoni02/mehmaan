@@ -20,6 +20,8 @@ from app.seed import (
     create_tenant,
     find_tenant,
     seed_menu,
+    seed_offers,
+    seed_policies,
     seed_tables,
     set_tenant,
 )
@@ -58,6 +60,8 @@ def cmd_seed(args: argparse.Namespace) -> None:
         tenant_id = create_tenant(conn, args.slug)
         seed_menu(conn, tenant_id)
         seed_tables(conn, tenant_id)
+        seed_policies(conn, tenant_id)
+        seed_offers(conn, tenant_id)
         for username, name, role, variable in (
             ("owner", "Asha", "owner", "SEED_OWNER_PASSWORD"),
             ("staff", "Ravi", "staff", "SEED_STAFF_PASSWORD"),

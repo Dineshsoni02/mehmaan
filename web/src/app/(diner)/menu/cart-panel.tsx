@@ -6,22 +6,26 @@ import { useState, useSyncExternalStore } from "react";
 import { z } from "zod";
 import { Amount } from "@/components/amount";
 import { DishArt } from "@/components/dish-art";
+import { Icon } from "@/components/icons";
 import { Stepper } from "@/components/stepper";
 import { Blank, Button, Notice } from "@/components/ui";
 import { api, ApiError } from "@/lib/api";
 import { quantityOf, type CartStore } from "@/lib/cart-store";
 import { useLang } from "@/lib/i18n";
 import { rupees } from "@/lib/money";
+import type { Cart, DinerOffer } from "@/lib/schemas";
 import { errorText } from "@/lib/strings";
 
 const Missing = z.array(z.object({ name_en: z.string(), name_hi: z.string(), left: z.int().nullable().optional() }));
 
 export function CartPanel({
   store,
+  offers,
   onSent,
   onMenuChanged,
 }: {
   store: CartStore;
+  offers: DinerOffer[];
   onSent: () => void;
   onMenuChanged: () => void;
 }) {
@@ -100,10 +104,13 @@ export function CartPanel({
         </AnimatePresence>
       </ul>
 
+      <Offers cart={cart} offers={offers} store={store} onError={setError} />
+
       <dl className="tnum grid grid-cols-[1fr_auto] gap-y-1 text-sm">
         {(
           [
             [t.subtotal, cart.totals.subtotal_paise],
+            ...(cart.totals.discount_paise ? [[t.discount, -cart.totals.discount_paise] as const] : []),
             [t.cgst, cart.totals.cgst_paise],
             [t.sgst, cart.totals.sgst_paise],
             [t.roundOff, cart.totals.round_off_paise],
@@ -139,5 +146,79 @@ export function CartPanel({
         {busy ? t.sending : t.sendOrder(rupees(cart.totals.total_paise))}
       </Button>
     </div>
+  );
+}
+
+function Offers({
+  cart,
+  offers,
+  store,
+  onError,
+}: {
+  cart: Cart;
+  offers: DinerOffer[];
+  store: CartStore;
+  onError: (error: unknown) => void;
+}) {
+  const { t, lang, name } = useLang();
+  const [busy, setBusy] = useState(false);
+  const chosen = cart.offer;
+  // One that has ended meanwhile is no longer in the list, but it is still on the cart.
+  const list = [...(chosen && !offers.some((o) => o.id === chosen.id) ? [chosen] : []), ...offers];
+  if (list.length === 0) return null;
+
+  async function choose(id: string | null) {
+    setBusy(true);
+    try {
+      await store.setOffer(id);
+      onError(null);
+    } catch (e) {
+      onError(e);
+    }
+    setBusy(false);
+  }
+
+  return (
+    <section aria-labelledby="offers" className="rounded-lg border border-line px-4 py-2">
+      <h3 id="offers" className="optical flex items-center gap-2 font-semibold">
+        <Icon name="tag" size={20} className="mb-1 shrink-0 text-leaf" /> {t.offers}
+      </h3>
+      <ul className="divide-y divide-line">
+        {list.map((offer) => {
+          const on = chosen?.id === offer.id;
+          const problem = on ? chosen.problem : null;
+          const details =
+            "percent_bp" in offer
+              ? [
+                  offer.percent_bp ? t.offerPercent(String(offer.percent_bp / 100)) : t.offerAmount(rupees(offer.amount_paise ?? 0)),
+                  offer.max_discount_paise && t.offerMost(rupees(offer.max_discount_paise)),
+                  offer.min_subtotal_paise > 0 && t.offerFrom(rupees(offer.min_subtotal_paise)),
+                  lang === "hi" ? offer.category_hi : offer.category_en,
+                ]
+              : [];
+          return (
+            <li key={offer.id} className="flex items-center gap-3 py-2">
+              <div className="min-w-0 flex-1 text-sm">
+                <p className="font-semibold">{name(offer)}</p>
+                {problem ? (
+                  <p>{t.offerProblem[problem](rupees(offer.min_subtotal_paise))}</p>
+                ) : (
+                  <p className="text-muted">{details.filter(Boolean).join(", ")}</p>
+                )}
+              </div>
+              <Button
+                busy={busy}
+                aria-pressed={on}
+                aria-label={on ? `${t.offerOn}. ${t.removeOffer(name(offer))}` : t.useOfferNamed(name(offer))}
+                className={on ? "border-leaf bg-leaf-soft" : ""}
+                onClick={() => void choose(on ? null : offer.id)}
+              >
+                {on && <Icon name="check" size={18} />} {on ? t.offerOn : t.useOffer}
+              </Button>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
   );
 }

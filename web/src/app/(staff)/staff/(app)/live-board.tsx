@@ -22,7 +22,7 @@ import { api, ApiError } from "@/lib/api";
 import { bell } from "@/lib/bell";
 import { useLang } from "@/lib/i18n";
 import { LiveFeed } from "@/lib/live";
-import { Board, Order, type OrderState } from "@/lib/schemas";
+import { Board, Order, Ticket, type OrderState } from "@/lib/schemas";
 import { errorText } from "@/lib/strings";
 import { useFeed, useNow } from "@/lib/use-live";
 
@@ -33,10 +33,12 @@ const RING_EVERY_MS = 4000;
 /** "I've seen it" buys this much quiet. An order that still waits then rings again. */
 const QUIET_MS = 60_000;
 
-type LiveBoard = Board & { skew: number };
+type LiveBoard = Board & { skew: number; tickets: Ticket[] };
 type Pending = { to: OrderState; table: string; sent: boolean; timer: ReturnType<typeof setTimeout> };
 type Value = {
   orders: Order[] | null;
+  /** What guests want from a person: open ones first. */
+  tickets: Ticket[];
   cursor: number;
   error: unknown;
   /** Now, by the server's clock. 0 before the first tick. */
@@ -59,8 +61,11 @@ export function useBoard(): Value {
 }
 
 async function loadBoard(): Promise<LiveBoard> {
-  const board = await api("/api/staff/board", { schema: Board });
-  return { ...board, skew: Date.parse(board.now) - Date.now() };
+  const [board, tickets] = await Promise.all([
+    api("/api/staff/board", { schema: Board }),
+    api("/api/staff/tickets", { schema: z.array(Ticket) }),
+  ]);
+  return { ...board, tickets, skew: Date.parse(board.now) - Date.now() };
 }
 
 const post = (id: string, to: OrderState, reason?: string) =>
@@ -186,6 +191,7 @@ export function LiveBoardProvider({ children }: { children: ReactNode }) {
 
   const value: Value = {
     orders,
+    tickets: data?.tickets ?? [],
     cursor: data?.cursor ?? 0,
     error,
     now,
@@ -197,6 +203,7 @@ export function LiveBoardProvider({ children }: { children: ReactNode }) {
         status={status}
         signedOut={error instanceof ApiError && error.status === 401}
         ringing={ringing}
+        tickets={data?.tickets.filter((x) => !x.closed_at) ?? []}
         onSeen={acknowledge}
       />
     ),
@@ -245,11 +252,13 @@ function Alerts({
   status,
   signedOut,
   ringing,
+  tickets,
   onSeen,
 }: {
   status: "connecting" | "live" | "lost" | "ended";
   signedOut: boolean;
   ringing: Order[];
+  tickets: Ticket[];
   onSeen: () => Promise<void>;
 }) {
   const { t } = useLang();
@@ -276,6 +285,15 @@ function Alerts({
     const timer = setInterval(() => bell.ring(), RING_EVERY_MS);
     return () => clearInterval(timer);
   }, [count, sound]);
+
+  // A guest who wants a person is heard once, when they ask.
+  const newest = tickets.map((x) => x.id).sort().join();
+  const heard = useRef(newest);
+  useEffect(() => {
+    const before = heard.current.split(",");
+    heard.current = newest;
+    if (sound === "on" && newest && newest.split(",").some((id) => !before.includes(id))) bell.ring();
+  }, [newest, sound]);
 
   useEffect(() => {
     if (count === 0) return;
@@ -365,6 +383,21 @@ function Alerts({
               {t.seen}
             </Button>
           </div>
+        </div>
+      )}
+      {tickets.length > 0 && !path.startsWith("/staff/requests") && (
+        <div role="alert" className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line bg-haldi-soft px-4 py-2">
+          <Icon name="hand" size={28} className="shrink-0" />
+          <p className="min-w-40 flex-1 text-sm">
+            <strong className="block">{t.requestsOpen(tickets.length)}</strong>
+            {[...new Set(tickets.map((x) => t.table(x.table)))].join(", ")}
+          </p>
+          <Link
+            href="/staff/requests"
+            className="optical inline-flex min-h-11 items-center rounded-md border border-control bg-surface px-4 text-sm font-semibold"
+          >
+            {t.openRequests}
+          </Link>
         </div>
       )}
     </div>

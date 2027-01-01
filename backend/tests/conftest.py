@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import socket
 import subprocess
 import sys
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
@@ -19,9 +20,11 @@ import uvicorn
 from psycopg import sql
 from sqlalchemy import Engine, create_engine
 
+from app.ai.model import Brain
 from app.bootstrap import bootstrap
 from app.config import Settings, sqlalchemy_url
 from app.main import create_app
+from fake_brain import ScriptedBrain
 from restaurant import ORIGIN, Restaurant
 
 BACKEND = Path(__file__).resolve().parent.parent
@@ -75,16 +78,34 @@ def db_env() -> Iterator[dict[str, str]]:
     drop(TEST_DB)
 
 
+def free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port: int = s.getsockname()[1]
+        return port
+
+
+async def until_up(client: httpx.AsyncClient) -> None:
+    for _ in range(300):
+        try:
+            if (await client.get("/healthz")).status_code == 200:
+                return
+        except httpx.TransportError:
+            await asyncio.sleep(0.1)
+    raise RuntimeError("the server did not start")
+
+
 @asynccontextmanager
-async def serve(settings: Settings) -> AsyncIterator[str]:
+async def serve(settings: Settings, brain: Brain | None = None) -> AsyncIterator[str]:
     server = uvicorn.Server(
         uvicorn.Config(
-            create_app(settings),
+            create_app(settings, brain),
             host="127.0.0.1",
             port=0,
             log_config=None,
             lifespan="on",
             timeout_graceful_shutdown=1,
+            proxy_headers=False,
         )
     )
     task = asyncio.create_task(server.serve())
@@ -116,12 +137,27 @@ def settings(db_env: dict[str, str]) -> Settings:
         rate_login_ip_per_min=100_000,
         rate_login_user_per_min=100_000,
         rate_scan_ip_per_min=100_000,
+        rate_chat_session_per_min=100_000,
+        rate_chat_ip_per_min=100_000,
     )
 
 
 @pytest.fixture(scope="session")
-async def base_url(settings: Settings) -> AsyncIterator[str]:
-    async with serve(settings) as url:
+def model() -> ScriptedBrain:
+    """The fake model behind the shared server. Tests that talk to it use `brain`."""
+    return ScriptedBrain()
+
+
+@pytest.fixture
+def brain(model: ScriptedBrain) -> Iterator[ScriptedBrain]:
+    model.reset()
+    yield model
+    model.reset()
+
+
+@pytest.fixture(scope="session")
+async def base_url(settings: Settings, model: ScriptedBrain) -> AsyncIterator[str]:
+    async with serve(settings, model) as url:
         yield url
 
 

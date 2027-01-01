@@ -29,6 +29,10 @@ const paths = {
   copy: "M9 9h11v11H9zM5 15H4V4h11v1",
   command: "M5 6l5 6-5 6M12 18h7",
   hand: "M8 12V6a1.5 1.5 0 0 1 3 0v5M11 11V4.500a1.5 1.5 0 0 1 3 0V11M14 11V6a1.5 1.5 0 0 1 3 0v8a6 6 0 0 1-6 6c-3 0-4.5-1.5-6-4l-1.5-2.800a1.4 1.4 0 0 1 2.4-1.400L8 14",
+  chat: "M4 5h16v11H11l-5 4v-4H4zM8.5 10.500h.1M12 10.500h.1M15.5 10.500h.1",
+  send: "M4 12L20 5l-5 15-4-6zM11 14l4-4",
+  tag: "M4 4h8l8 8-8 8-8-8zM8.500 8.500h.1",
+  trash: "M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13M10.500 11v5M13.500 11v5",
 } as const;
 
 export type IconName = keyof typeof paths;

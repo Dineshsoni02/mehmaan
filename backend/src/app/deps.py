@@ -13,6 +13,7 @@ import uuid
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from ipaddress import IPv4Network, IPv6Network, ip_address
 from typing import Annotated, Any
 
 from fastapi import Depends, Request
@@ -64,10 +65,31 @@ LimiterDep = Annotated[RateLimiter, Depends(get_limiter)]
 
 
 def client_ip(request: Request) -> str:
-    header = get_app_settings(request).client_ip_header
-    if header and (value := request.headers.get(header)):
-        return value.split(",")[-1].strip()[:64]
-    return request.client.host if request.client else "unknown"
+    """The address that rate limits count.
+
+    Each proxy adds the address it heard from at the end of the header, and a client can
+    put anything at the start. So read from the end, and only as far as our own proxies go.
+    """
+    settings = get_app_settings(request)
+    address = request.client.host if request.client else "unknown"
+    proxies = settings.proxies
+    if not _is_ours(address, proxies):
+        return address
+    for value in reversed(",".join(request.headers.getlist(settings.client_ip_header)).split(",")):
+        try:
+            address = str(ip_address(value.strip()))
+        except ValueError:
+            break
+        if not _is_ours(address, proxies):
+            break
+    return address
+
+
+def _is_ours(address: str, proxies: tuple[IPv4Network | IPv6Network, ...]) -> bool:
+    try:
+        return any(ip_address(address) in network for network in proxies)
+    except ValueError:
+        return False
 
 
 @dataclass(kw_only=True)

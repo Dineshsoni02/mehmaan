@@ -374,3 +374,48 @@ MENU: tuple[Category, ...] = (
 )  # fmt: skip
 
 TABLES: tuple[str, ...] = tuple(str(n) for n in range(1, 13))
+
+
+@dataclass(frozen=True)
+class Notice:
+    en: str
+    hi: str
+    body_en: str
+    body_hi: str
+
+
+# What the assistant may say about the place. Invented, like the restaurant.
+POLICIES: tuple[Notice, ...] = (
+    Notice(
+        "Opening hours", "खुलने का समय",
+        "Open every day from noon to 11 pm. The kitchen takes the last order at 10:30 pm.",
+        "हर दिन दोपहर 12 से रात 11 बजे तक। रसोई आख़िरी ऑर्डर रात 10:30 बजे लेती है।",
+    ),
+    Notice(
+        "Parking", "पार्किंग",
+        "There is free parking behind the building for cars and two-wheelers.",
+        "इमारत के पीछे कार और दोपहिया के लिए मुफ़्त पार्किंग है।",
+    ),
+    Notice(
+        "Allergies", "एलर्जी",
+        "All food is made in one kitchen that uses milk, wheat, nuts, sesame, egg and fish. "
+        "Tell the staff about an allergy before you order.",
+        "सारा खाना एक ही रसोई में बनता है जहाँ दूध, गेहूँ, मेवे, तिल, अंडा और मछली इस्तेमाल होते हैं। "
+        "एलर्जी हो तो ऑर्डर से पहले स्टाफ़ को बताएँ।",
+    ),
+    Notice(
+        "Paying", "भुगतान",
+        "Pay at the counter or at the table when you leave: cash, card or UPI.",
+        "जाते समय काउंटर पर या टेबल पर भुगतान करें: नकद, कार्ड या UPI।",
+    ),
+    Notice(
+        "Children", "बच्चे",
+        "High chairs are available. Ask the staff for less spice in any curry.",
+        "बच्चों की ऊँची कुर्सियाँ मिलती हैं। किसी भी सब्ज़ी में कम मिर्च के लिए स्टाफ़ से कहें।",
+    ),
+    Notice(
+        "Wi-Fi", "वाई-फ़ाई",
+        "The guest Wi-Fi password is on the card on your table.",
+        "मेहमानों के वाई-फ़ाई का पासवर्ड आपकी टेबल के कार्ड पर है।",
+    ),
+)  # fmt: skip

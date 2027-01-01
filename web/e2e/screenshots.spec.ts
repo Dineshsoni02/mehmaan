@@ -1,4 +1,4 @@
-import { add, closeSheet, device, PHONE, scan, sendOrder, signIn, TABLET, test, TABLET_TALL } from "./helpers";
+import { add, closeSheet, createRestaurant, device, PHONE, scan, sendOrder, signIn, TABLET, test, TABLET_TALL } from "./helpers";
 
 /** Pictures for a person to look at. Not a test: run with SHOTS=1, see `make shots`. */
 test.skip(!process.env.SHOTS, "only for taking pictures");
@@ -74,6 +74,61 @@ for (const scheme of ["light", "dark"] as const) {
     await tablet.context().setOffline(true);
     await tablet.getByText("No connection to the restaurant system").waitFor();
     await tablet.screenshot({ path: `${dir}/board-offline-${scheme}.png` });
+  });
+}
+
+for (const [scheme, lang] of [["light", "en"], ["dark", "hi"]] as const) {
+  test(`chat ${scheme}`, async ({ browser }) => {
+    const r = await createRestaurant({
+      offer: { name_en: "Lunch thali hour", name_hi: "दोपहर की छूट", percent_bp: 1000, max_discount_paise: 10000, min_subtotal_paise: 30000 },
+    });
+    const hi = lang === "hi";
+    const phone = await device(browser, { width: 390, height: 844 }, { colorScheme: scheme, deviceScaleFactor: 2 });
+    await scan(phone, r, "7");
+    if (hi) await phone.getByRole("button", { name: /Show in Hindi/ }).click();
+    const shot = async (name: string) => {
+      await phone.waitForTimeout(900);
+      await phone.screenshot({ path: `${dir}/${name}-${scheme}.png` });
+    };
+    await shot("menu-ask");
+    await phone.getByRole("button", { name: hi ? "पूछें" : "Ask", exact: true }).click();
+    await shot("chat-empty");
+    const ask = async (text: string) => {
+      await phone.getByRole("dialog").getByRole("textbox").fill(text);
+      await phone.keyboard.press("Enter");
+    };
+    await ask(hi ? "कुछ तीखा पनीर वाला" : "Something spicy with paneer");
+    await phone.getByText(hi ? /जोड़ सकता हूँ/ : /I can add one/).waitFor();
+    await shot("chat-dishes");
+    await ask(hi ? "दो बटर नान और एक दाल मखनी" : "Two butter naan and one dal makhani");
+    await phone.getByRole("button", { name: hi ? /^देखकर भेजें/ : /^Check and send/ }).waitFor();
+    await shot("chat-cart");
+    await phone.getByRole("button", { name: hi ? /^देखकर भेजें/ : /^Check and send/ }).click();
+    await phone.getByRole("button", { name: hi ? /^ऑफ़र लगाएँ/ : /^Use the offer/ }).click();
+    await shot("cart-offer");
+    await phone.keyboard.press("Escape");
+    await phone.waitForTimeout(600);
+    if (!hi) {
+      const tablet = await device(browser, TABLET);
+      await signIn(tablet, r, "owner");
+      await phone.getByRole("button", { name: "Ask", exact: true }).click();
+      await phone.getByRole("dialog").getByRole("textbox").fill("My dal is cold, I want a refund");
+      await phone.keyboard.press("Enter");
+      await tablet.getByRole("link", { name: "See requests" }).waitFor();
+      await tablet.waitForTimeout(500);
+      await tablet.screenshot({ path: `${dir}/board-request.png` });
+      for (const name of ["requests", "offers", "settings"]) {
+        await tablet.goto(`/staff/${name}`);
+        await tablet.getByRole("heading", { level: 1 }).waitFor();
+        await tablet.waitForLoadState("networkidle");
+        await tablet.screenshot({ path: `${dir}/staff-${name}.png`, fullPage: true });
+      }
+      await tablet.getByRole("switch").waitFor();
+      await tablet.goto("/staff/offers");
+      await tablet.getByRole("button", { name: "Add offer" }).click();
+      await tablet.waitForTimeout(600);
+      await tablet.screenshot({ path: `${dir}/staff-offer-form.png` });
+    }
   });
 }
 

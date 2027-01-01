@@ -172,11 +172,22 @@ function SectionNav({ categories }: { categories: Category[] }) {
   );
 }
 
-function DishCard({ item, onOpen, action }: { item: Item; onOpen: () => void; action?: ReactNode }) {
+export function DishCard({
+  item,
+  onOpen,
+  action,
+  outlined = false,
+}: {
+  item: Item;
+  onOpen: () => void;
+  action?: ReactNode;
+  /** For a card that lies on a surface of its own colour. */
+  outlined?: boolean;
+}) {
   const { t, lang, name } = useLang();
   const title = name(item);
   return (
-    <li className="relative flex gap-3 rounded-lg bg-surface p-3 shadow-card">
+    <li className={`relative flex gap-3 rounded-lg p-3 ${outlined ? "border border-line bg-raised" : "bg-surface shadow-card"}`}>
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <div className="flex items-center gap-2">
           <DietMark diet={item.diet} />

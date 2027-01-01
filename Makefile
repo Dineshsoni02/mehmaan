@@ -2,7 +2,7 @@
 SHELL := /bin/bash
 API := cd backend && uv run --env-file ../.env
 
-.PHONY: help setup dev stop check lint types test test-api test-web shots links audit secrets reset-db
+.PHONY: help setup dev stop check lint types test test-api test-web shots search-model eval-search eval-model links audit secrets reset-db
 
 help: ## Show this list
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | sed -E 's/:.*## /\t/' | expand -t 14
@@ -46,6 +46,17 @@ test-web: ## Web unit tests, then browser tests against the real stack
 
 shots: ## Pictures of every screen, in web/.shots
 	SHOTS=1 $(MAKE) test-web ARGS=screenshots
+
+search-model: ## Download the search model, 135 MB, checked by hash (optional)
+	$(API) python -m app.ai.embed .models
+
+eval-search: ## Measure menu search at 40 and 400 dishes (no key needed)
+	docker compose up -d --wait db
+	$(API) env SEARCH_MODEL_DIR=.models python -m evals.run_search $(ARGS)
+
+eval-model: ## Test the real model on the chat cases. COSTS MONEY, needs a key, capped
+	docker compose up -d --wait db
+	$(API) python -m evals.run_model
 
 links: ## Print the table links of the demo restaurant
 	@$(API) python -m app.cli links

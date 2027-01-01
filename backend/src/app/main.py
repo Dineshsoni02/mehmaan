@@ -1,4 +1,4 @@
-"""The HTTP API. Run with `uvicorn app.main:create_app --factory`."""
+"""The HTTP API. Run with `python -m app.server`."""
 
 from __future__ import annotations
 
@@ -11,6 +11,11 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.ai import embed
+from app.ai.guard import Guard
+from app.ai.memory import Memory
+from app.ai.model import Brain, ClaudeBrain
+from app.ai.runner import Runner
 from app.config import Settings, get_settings
 from app.db import Database
 from app.errors import AppError, ReplayResponse
@@ -18,14 +23,17 @@ from app.events import Hub
 from app.limits import RateLimiter
 from app.logs import configure_logging
 from app.middleware import Edge, error_response
-from app.routes import board, diner, staff
+from app.routes import board, chat, diner, offers, requests, staff
 from app.worker import worker_alive
 
 log = logging.getLogger("app")
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(settings: Settings | None = None, brain: Brain | None = None) -> FastAPI:
+    """`brain` is for tests. Without it the real one is used if there is a key, or none."""
     settings = settings or get_settings()
+    if brain is None and settings.anthropic_api_key:
+        brain = ClaudeBrain(settings)
     configure_logging()
 
     @asynccontextmanager
@@ -37,9 +45,24 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             hub = Hub(db)
             app.state.hub = hub
             hub.start()
+            memory = Memory(settings)
+            await memory.open()
+            guard = Guard(brain, db, settings)
+            app.state.guard = guard
+            # Only the assistant searches by meaning, so without it the model is not loaded.
+            embedder = embed.load(settings.search_model_dir) if guard.configured else None
+            runner = Runner(db, memory, guard, embedder, settings)
+            app.state.runner = runner
+            runner.start()
+            log.info(
+                "started",
+                extra={"assistant": guard.configured, "search_by_meaning": embedder is not None},
+            )
             try:
                 yield
             finally:
+                await runner.stop()
+                await memory.close()
                 await hub.stop()
         finally:
             await db.close()
@@ -49,6 +72,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.limiter = RateLimiter()
     app.add_middleware(Edge, settings=settings, limiter=app.state.limiter)
     app.include_router(diner.router)
+    app.include_router(chat.router)
+    app.include_router(offers.router)
+    app.include_router(requests.router)
     app.include_router(staff.router)
     app.include_router(board.router)
 
@@ -93,13 +119,25 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         except Exception as exc:
             log.warning("database not reachable", extra={"error": type(exc).__name__})
             return JSONResponse({"status": "unavailable", "database": "down"}, status_code=503)
+        # Only the database decides. Without the worker diners can still order and staff can
+        # still answer, so taking the API out of service would make a small fault a big one.
         return JSONResponse(
             {
-                "status": "ok" if working else "unavailable",
+                "status": "ok" if working else "degraded",
                 "database": "up",
                 "worker": "up" if working else "down",
-            },
-            status_code=200 if working else 503,
+            }
+        )
+
+    @app.get("/workerz")
+    async def workerz(request: Request) -> JSONResponse:
+        """The worker's own alarm: point a second monitor here."""
+        try:
+            working = await worker_alive(request.app.state.db)
+        except Exception:
+            return JSONResponse({"worker": "unknown"}, status_code=503)
+        return JSONResponse(
+            {"worker": "up" if working else "down"}, status_code=200 if working else 503
         )
 
     return app

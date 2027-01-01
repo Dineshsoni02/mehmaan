@@ -8,14 +8,16 @@ row-level security, so a plain key would allow it.)
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
+from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
     ARRAY,
     BigInteger,
     Boolean,
     CheckConstraint,
+    Date,
     DateTime,
     ForeignKey,
     ForeignKeyConstraint,
@@ -83,6 +85,8 @@ class Tenant(IdMixin, CreatedMixin, Base):
     accept_timeout_s: Mapped[int] = mapped_column(server_default="300")
     flag_items: Mapped[int] = mapped_column(server_default="20")
     flag_value_paise: Mapped[int] = mapped_column(server_default="500000")
+    # The owner's switch. Ordering by tap does not depend on it.
+    ai_enabled: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
 
 
 class TenantDirectory(Base):
@@ -301,6 +305,8 @@ class Cart(TenantMixin, CreatedMixin, Base):
     __table_args__ = (
         UniqueConstraint("tenant_id", "id"),
         tenant_fk("diner_session_id", "diner_sessions"),
+        tenant_fk("offer_id", "offers", ondelete=None),
+        Index(None, "tenant_id", "offer_id"),
         Index(
             "uq_carts_one_open",
             "tenant_id",
@@ -313,6 +319,7 @@ class Cart(TenantMixin, CreatedMixin, Base):
     diner_session_id: Mapped[uuid.UUID]
     version: Mapped[int] = mapped_column(server_default="1")
     submitted_at: Mapped[datetime | None]
+    offer_id: Mapped[uuid.UUID | None]
 
 
 class CartLine(TenantMixin, CreatedMixin, Base):
@@ -356,9 +363,11 @@ class Order(TenantMixin, Base):
             name="closed_has_reason",
         ),
         CheckConstraint(
-            "total_paise = subtotal_paise + cgst_paise + sgst_paise + round_off_paise",
+            "total_paise = subtotal_paise - discount_paise + cgst_paise + sgst_paise"
+            " + round_off_paise",
             name="total_adds_up",
         ),
+        CheckConstraint("discount_paise BETWEEN 0 AND subtotal_paise", name="discount_range"),
     )
 
     table_session_id: Mapped[uuid.UUID]
@@ -372,6 +381,10 @@ class Order(TenantMixin, Base):
     flags: Mapped[list[str]] = mapped_column(server_default=text("'{}'"))
     item_count: Mapped[int]
     subtotal_paise: Mapped[int]
+    discount_paise: Mapped[int] = mapped_column(server_default="0")
+    # A copy of the offer's name, like the copies of dish names.
+    offer_name_en: Mapped[str | None]
+    offer_name_hi: Mapped[str | None]
     cgst_paise: Mapped[int]
     sgst_paise: Mapped[int]
     round_off_paise: Mapped[int]
@@ -470,3 +483,177 @@ class WorkerHeartbeat(Base):
 
     name: Mapped[str] = mapped_column(primary_key=True)
     beat_at: Mapped[datetime]
+
+
+class Offer(TenantMixin, CreatedMixin, Base):
+    """Made by the owner. Code decides whether it applies; the assistant can only name it."""
+
+    __tablename__ = "offers"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "id"),
+        tenant_fk("category_id", "menu_categories", ondelete=None),
+        Index(None, "tenant_id", "category_id"),
+        CheckConstraint("(percent_bp IS NULL) <> (amount_paise IS NULL)", name="percent_or_amount"),
+        CheckConstraint("percent_bp BETWEEN 1 AND 10000", name="percent_range"),
+        CheckConstraint("amount_paise > 0", name="amount_positive"),
+        CheckConstraint("max_discount_paise > 0", name="max_positive"),
+        CheckConstraint("min_subtotal_paise >= 0", name="minimum_not_negative"),
+        CheckConstraint("ends_at > starts_at", name="ends_after_start"),
+    )
+
+    name_en: Mapped[str]
+    name_hi: Mapped[str]
+    percent_bp: Mapped[int | None]
+    amount_paise: Mapped[int | None]
+    max_discount_paise: Mapped[int | None]
+    min_subtotal_paise: Mapped[int] = mapped_column(server_default="0")
+    # Only dishes of this category count. Empty: the whole cart.
+    category_id: Mapped[uuid.UUID | None]
+    starts_at: Mapped[datetime]
+    ends_at: Mapped[datetime]
+    active: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+
+
+class Policy(TenantMixin, Base):
+    """Opening hours, parking, allergen notice: what the assistant may say about the place."""
+
+    __tablename__ = "policies"
+    __table_args__ = (UniqueConstraint("tenant_id", "id"), Index(None, "tenant_id", "position"))
+
+    position: Mapped[int] = mapped_column(server_default="0")
+    title_en: Mapped[str]
+    title_hi: Mapped[str]
+    body_en: Mapped[str]
+    body_hi: Mapped[str]
+
+
+class MenuEmbedding(Base):
+    """One vector per dish, and what it was made from. A changed text or a changed model
+    makes the row stale, and the worker makes it again."""
+
+    __tablename__ = "menu_embeddings"
+    __table_args__ = (tenant_fk("menu_item_id", "menu_items"),)
+
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("tenants.id", ondelete="CASCADE"), primary_key=True
+    )
+    menu_item_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    model: Mapped[str]
+    size: Mapped[int]
+    text_hash: Mapped[bytes]
+    vector: Mapped[Any] = mapped_column(Vector())
+
+
+class Conversation(TenantMixin, CreatedMixin, Base):
+    """One phone's chat during one visit. Owns the random thread ID that LangGraph uses."""
+
+    __tablename__ = "conversations"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "id"),
+        UniqueConstraint("tenant_id", "diner_session_id"),
+        tenant_fk("diner_session_id", "diner_sessions"),
+        tenant_fk("table_session_id", "table_sessions"),
+        Index(None, "tenant_id", "table_session_id"),
+    )
+
+    diner_session_id: Mapped[uuid.UUID]
+    table_session_id: Mapped[uuid.UUID]
+    thread_id: Mapped[uuid.UUID] = mapped_column(
+        unique=True, default=uuid.uuid4, server_default=text("gen_random_uuid()")
+    )
+    event_seq: Mapped[int] = mapped_column(server_default="0")
+    # Set while a turn is being worked on, so there is never a second one beside it.
+    busy_until: Mapped[datetime | None]
+
+
+class ChatTurn(TenantMixin, CreatedMixin, Base):
+    """One message from a diner, and how it was answered."""
+
+    __tablename__ = "chat_turns"
+    __table_args__ = (
+        tenant_fk("conversation_id", "conversations"),
+        UniqueConstraint("tenant_id", "conversation_id", "number"),
+        Index(
+            "ix_chat_turns_open",
+            "tenant_id",
+            "created_at",
+            postgresql_where=text("state IN ('queued','running')"),
+        ),
+        CheckConstraint("state IN ('queued','running','done','failed')", name="state_known"),
+    )
+
+    conversation_id: Mapped[uuid.UUID]
+    number: Mapped[int]
+    message: Mapped[str]
+    lang: Mapped[str]
+    state: Mapped[str] = mapped_column(server_default="queued")
+    started_at: Mapped[datetime | None]
+    finished_at: Mapped[datetime | None]
+    # Which model and prompt produced this, what it did, what it cost.
+    skill: Mapped[str | None]
+    error: Mapped[str | None]
+    steps: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
+    input_tokens: Mapped[int] = mapped_column(server_default="0")
+    output_tokens: Mapped[int] = mapped_column(server_default="0")
+    cost_nano_usd: Mapped[int] = mapped_column(BigInteger, server_default="0")
+
+
+class ChatEvent(Base):
+    """Everything the chat screen shows, in order. The screen is a replay of these rows, so
+    a dropped connection continues where it stopped."""
+
+    __tablename__ = "chat_events"
+    __table_args__ = (tenant_fk("conversation_id", "conversations"),)
+
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("tenants.id", ondelete="CASCADE"), primary_key=True
+    )
+    conversation_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    seq: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
+    kind: Mapped[str]
+    data: Mapped[dict[str, Any]]
+    at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
+class AiSpend(Base):
+    """Money spent on the model, per restaurant and day (UTC). One US dollar is 10^9."""
+
+    __tablename__ = "ai_spend"
+
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("tenants.id", ondelete="CASCADE"), primary_key=True
+    )
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    spent_nano_usd: Mapped[int] = mapped_column(BigInteger, server_default="0")
+    # Set aside for calls that are running. A crash leaves it here, so it counts as spent.
+    held_nano_usd: Mapped[int] = mapped_column(BigInteger, server_default="0")
+    calls: Mapped[int] = mapped_column(server_default="0")
+
+
+class Ticket(TenantMixin, CreatedMixin, Base):
+    """Something a person has to deal with."""
+
+    __tablename__ = "tickets"
+    __table_args__ = (
+        tenant_fk("table_session_id", "table_sessions"),
+        tenant_fk("diner_session_id", "diner_sessions"),
+        Index(None, "tenant_id", "table_session_id"),
+        Index(None, "tenant_id", "diner_session_id"),
+        Index(
+            "uq_tickets_one_open",
+            "tenant_id",
+            "diner_session_id",
+            "kind",
+            unique=True,
+            postgresql_where=text("closed_at IS NULL"),
+        ),
+        CheckConstraint("kind IN ('person','complaint','refund')", name="kind_known"),
+    )
+
+    table_session_id: Mapped[uuid.UUID]
+    diner_session_id: Mapped[uuid.UUID]
+    kind: Mapped[str]
+    # The diner's own words, cut to a length. Shown to staff as plain text.
+    message: Mapped[str] = mapped_column(server_default="")
+    closed_at: Mapped[datetime | None]
+    closed_by: Mapped[uuid.UUID | None]
