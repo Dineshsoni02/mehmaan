@@ -1,6 +1,6 @@
-# For coding agents
+# Contributing
 
-- Plan first: `docs/reports/` says what exists. Finish one milestone before the next.
+- `docs/reports/` says what exists and how it was tested.
 - Commands: `make help`. Run `make check` before every commit.
 - Look up current library documentation. Next.js 16, Tailwind 4, Zod 4 and SQLAlchemy 2.1 differ from older versions.
 
@@ -20,4 +20,4 @@
 - **Live events** only say that something changed. Screens read the list again.
 - **Text:** every string is in `web/src/lib/strings.ts`, in English and Hindi.
 - **Colour:** use the roles in `web/src/app/globals.css`. `haldi` means "add this"; `chilli` means a person must act now.
-- Synthetic data only. Never commit `.env`. No AI attribution in commits.
+- Synthetic data only. Never commit `.env`.

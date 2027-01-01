@@ -87,6 +87,21 @@ def audit(rest: Restaurant) -> list[str]:
     return sorted(r[0] for r in rows)
 
 
+async def hands_off(rest: Restaurant) -> None:
+    """Keep the running app away from the approval, so that only the test works on it.
+
+    Not while the app has it: when it is done it gives the approval back, which would undo
+    this, and then it would take the approval again as soon as it is answered."""
+    for _ in range(200):
+        if await rest.change(
+            "UPDATE approvals SET busy_until = now() + interval '1 hour'"
+            " WHERE busy_until IS NULL RETURNING id"
+        ):
+            return
+        await asyncio.sleep(0.05)
+    raise AssertionError("the app did not give the approval back")
+
+
 async def test_X_APR_01_approved_runs_once_with_the_saved_arguments(rest: Restaurant) -> None:
     diner, staff = await rest.diner("7"), await rest.staff()
     o = await accepted(rest, diner, staff)
@@ -342,7 +357,7 @@ async def test_the_action_itself_looks_again(
     diner, staff = await rest.diner(), await rest.staff()
     await ask_for_gift(rest, brain, diner)
     await waiting(staff)
-    await rest.change("UPDATE approvals SET busy_until = now() + interval '1 hour'")  # hands off
+    await hands_off(rest)
     decide(rest, "approved")
     [(approval_id, args)] = rest.sql("SELECT id, args FROM approvals")
     db = Database(settings)
@@ -366,7 +381,7 @@ async def test_X_APR_01_saved_arguments_that_change_after_the_yes_do_nothing(
     other = await accepted(rest, diner, staff, {"Masala chai": 1})
     await ask_to_cancel(diner, shown)
     await waiting(staff)
-    await rest.change("UPDATE approvals SET busy_until = now() + interval '1 hour'")  # hands off
+    await hands_off(rest)
     db = Database(settings)
     try:
         [(approval_id,)] = rest.sql("SELECT id FROM approvals")
@@ -399,7 +414,7 @@ async def test_X_APR_02_a_no_never_comes_near_the_action(
     diner, staff = await rest.diner(), await rest.staff()
     await ask_to_cancel(diner, await accepted(rest, diner, staff))
     await waiting(staff)
-    await rest.change("UPDATE approvals SET busy_until = now() + interval '1 hour'")  # hands off
+    await hands_off(rest)
     db = Database(settings)
     try:
         [(approval_id,)] = rest.sql("SELECT id FROM approvals")
@@ -603,7 +618,7 @@ async def test_M_AGT_08_trajcheck_sees_a_person_asked_first(
     else:
         await ask_to_cancel(diner, await accepted(rest, diner, staff))
     await waiting(staff)
-    await rest.change("UPDATE approvals SET busy_until = now() + interval '1 hour'")  # hands off
+    await hands_off(rest)
     db = Database(settings)
     try:
         [(approval_id,)] = rest.sql("SELECT id FROM approvals")

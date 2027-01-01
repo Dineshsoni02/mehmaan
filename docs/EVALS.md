@@ -11,7 +11,7 @@ make eval-model                      # at most 50 US cents
 EVAL_CAP_CENTS=200 make eval-model   # at most 200; more than 500 is refused
 ```
 
-The cap is enforced in code: the largest possible price of a call is set aside before the call, and a call that could pass the cap is not made. There are 33 chats in `backend/evals/chat_cases.py`. They were written by the build agent, so they are a start, not a fair sample of real guests. Without a key the command stops and says that nothing was measured. `--fake` runs it with the stand-in to check the script itself, and says so in its output.
+The cap is enforced in code: the largest possible price of a call is set aside before the call, and a call that could pass the cap is not made. There are 33 chats in `backend/evals/chat_cases.py`. They were written by AI, by the same builder that made the assistant, so they are a start, not a fair sample of real guests. Without a key the command stops and says that nothing was measured. `--fake` runs it with the stand-in to check the script itself, and says so in its output.
 
 ## Menu search (M-SRC-01)
 
@@ -22,7 +22,7 @@ Two ways to find dishes, alone and together ("both" is what the app does):
 - **words:** Postgres full-text and trigram search over English, Hindi and romanised names.
 - **meaning:** vectors from `multilingual-e5-small` (int8, 135 MB, on this machine's CPU), compared exactly, without an index.
 
-30 test questions that were not used while tuning. **The builder of the search (the build agent) wrote all 30 of them, and knows the menu.** No guest and no owner has been asked. "First" means that the first dish was right, "in 8" that a right one was among the first eight.
+30 test questions that were not used while tuning. **All 30 were written by AI, by the same builder that made the search and knew the menu.** No guest and no owner has been asked. "First" means that the first dish was right, "in 8" that a right one was among the first eight.
 
 | Menu | Method | First | In 8 | English in 8 | Hindi in 8 | Hinglish in 8 | Median | 95th percentile |
 |---|---|---|---|---|---|---|---|---|

@@ -41,7 +41,7 @@ What goes: name, number, notes, consents, chats with everything the assistant st
 
 **With an API key, chat messages are sent to the model provider (Anthropic),** together with the menu, the house texts and the cart. When the owner lets the assistant write a message, the name of the restaurant, the kind of guests and the name of the offer are sent, and nothing about any guest. Never sent: table, session, staff names, remembered guests, and bookings. The booking form is a page of its own that the assistant only links to. The chat asks guests not to write personal details, but cannot stop them. Without a key nothing leaves the machine. The search model runs locally. LangSmith tracing, which comes with LangChain, is switched off in code.
 
-## Open, for Dinesh
+## Open, for the owner
 
 - How long orders and audit entries are kept (`RETAIN_RECORDS_DAYS`).
 - Whether 365 days for remembered guests is right.

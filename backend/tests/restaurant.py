@@ -108,10 +108,10 @@ class Restaurant:
             conn.execute(text("SET LOCAL lock_timeout = '10s'"))
             return run(conn)
 
-    async def change(self, statement: str, **params: Any) -> None:
+    async def change(self, statement: str, **params: Any) -> list[Any]:
         """For rows that the app may hold at this moment. In a thread, because the app runs on
         the same event loop: waiting for it here would stop it, and both would wait for ever."""
-        await asyncio.to_thread(self.sql, statement, **params)
+        return await asyncio.to_thread(self.sql, statement, **params)
 
     def browser(self) -> Browser:
         # The server closes an idle connection after 5 seconds. Let go of it before that, or a

@@ -2,11 +2,33 @@
 
 Ordering by QR code for restaurants. Diners scan the code on their table, browse the menu in English or Hindi and send an order. Staff accept it on a tablet, and both sides follow it live until it is served.
 
-Everything here is made up: the restaurant "Imli Lantern", its menu and its accounts.
+| The guest's menu | The guest's order | The staff tablet |
+|---|---|---|
+| <img src="docs/images/menu.png" alt="Menu on a phone, with filters and dishes" width="200"> | <img src="docs/images/order.png" alt="An order on a phone, being cooked" width="200"> | <img src="docs/images/board.png" alt="Board with two new orders and one in the kitchen" width="420"> |
 
-Status: milestones M0 to M6 of the plan, without the deployment. **Nothing is online, and no restaurant has used it.** Ordering works completely without AI. Guests can ask to cancel an accepted order, and staff decide. Guests who say yes are remembered on their phone, and can delete everything with one button. The owner has reports, groups of guests and message texts, which the app never sends. Tables can be booked on a public page; that is off until the owner turns it on, because guests get no message. With an API key, an assistant helps to choose and fills the cart; the guest still sends the order with a tap. How well it does that with a real model has **not been measured** (`docs/EVALS.md`). Progress and test results are in `docs/reports/`.
+The restaurant "Imli Lantern", its menu and its guests are made up.
+
+## What it is not, yet
+
+- **Never used in a real restaurant**, and not online anywhere.
+- **The AI assistant was never tried with a real model.** All its tests use a scripted stand-in, so its quality is NOT MEASURED (`docs/EVALS.md`). Without an API key it is off, and everything else works.
+- No payments, and the app sends no messages. So online bookings are off until the owner turns them on: guests must look at their booking page for the answer.
+- The Hindi texts were written by AI and need a native reader. The app was not tried on real phones or in Safari.
+- There is no screen for adding a restaurant; only the demo data creates one.
+
+## What it does
+
+- **Guests** order in rounds, follow each order live, and can ask to cancel one that was accepted. Staff decide.
+- **Staff** have a live board with a bell, which catches up by itself after a lost connection.
+- **Guests who say yes** are remembered on their phone, and can delete everything with one button.
+- **Owners** edit the menu, offers and limits, and see reports and groups of guests. Message texts are drafted to copy, never sent.
+- **The assistant** helps to choose and fills the cart. The guest still sends the order with a tap, and staff approve anything that gives something away.
+
+Progress and test results are in `docs/reports/`.
 
 ## Run it
+
+It runs on macOS or Linux. On Windows only through WSL2, which was **not tested**: clone it into the home folder of the Linux system, not under `/mnt/c`.
 
 You need Docker, [uv](https://docs.astral.sh/uv/), Node.js 24 or newer, and Python 3. Everything listens on 127.0.0.1 only.
 
@@ -76,4 +98,4 @@ A second copy on the same machine also needs its own `COMPOSE_PROJECT_NAME`.
 
 ## More
 
-`docs/ARCHITECTURE.md` how it fits together, `docs/DECISIONS.md` why, `docs/THREAT_MODEL.md`, `docs/PRIVACY.md`, `docs/RUNBOOK.md`, `docs/DEPLOY.md`, `docs/LOAD.md`, `docs/LICENSES.md`. Coding agents: `AGENTS.md`.
+`docs/ARCHITECTURE.md` how it fits together, `docs/DECISIONS.md` why, `docs/THREAT_MODEL.md`, `docs/PRIVACY.md`, `docs/RUNBOOK.md`, `docs/DEPLOY.md`, `docs/LOAD.md`, `docs/LICENSES.md`. To change the code: `CONTRIBUTING.md`.

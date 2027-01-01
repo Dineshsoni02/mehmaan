@@ -1,6 +1,6 @@
 # Deployment
 
-**Nothing is deployed, and none of this has been tried.** Hosting, a domain and its cost are Dinesh's decision. These are the steps and the open questions, so that it takes an afternoon once that is decided.
+**Nothing is deployed, and none of this has been tried.** Hosting, a domain and its cost are the owner's decision. These are the steps and the open questions, so that it takes an afternoon once that is decided.
 
 ## What runs
 
@@ -44,7 +44,7 @@ Looked up on 2 January 2027; check again before paying. None of them has been tr
 | `COOKIE_SECURE=true` | |
 | `API_INTERNAL_URL` | How the web app reaches the API |
 | `TRUSTED_PROXIES`, `CLIENT_IP_HEADER` | The addresses of the host's proxy and of the web app. Without them all visitors count as one |
-| `RETAIN_RECORDS_DAYS`, `RETAIN_CUSTOMERS_DAYS` | Dinesh's decision, see `PRIVACY.md` |
+| `RETAIN_RECORDS_DAYS`, `RETAIN_CUSTOMERS_DAYS` | The owner's decision, see `PRIVACY.md` |
 | `ANTHROPIC_API_KEY` | Optional. Without it the assistant is off |
 
 Any proxy in front must pass `text/event-stream` on at once and keep quiet connections open for at least 15 seconds; a beat comes every 5.

@@ -19,3 +19,5 @@ web/.shots/
 backend/.models/
 backups/
 web/.demo/
+# Written by `next dev`
+web/AGENTS.md
