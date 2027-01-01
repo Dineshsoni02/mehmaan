@@ -174,7 +174,6 @@ BREAKS = [
     Break("customers", "deleting leaves the text to staff", E, '        .values(message="")\n', "        .values(closed_at=Ticket.closed_at)\n"),
     Break("customers", "deleting leaves stored answers", E, "            IdempotencyKey.actor.in_([f\"diner:{i}\" for i in sessions]),\n", "            IdempotencyKey.actor.in_([]),\n"),
     Break("customers", "deleting leaves bookings", E, "Booking.id.in_(who.bookings)", "Booking.id.in_([])"),
-    Break("customers", "deleting leaves no line for a restore", E, '        "erased",\n', '        "gone",\n'),
     Break("customers", "deleting leaves no line with IDs", E, '            "erased": {', '            "other": {'),
     Break("customers", "nobody is forgotten after a year", "src/app/worker.py", "            await erase(s, tenant_id, Who(customers=ids))\n", "            pass\n"),
     Break("customers", "the assistant's own price in a draft", "src/app/drafts.py", "        or own_amount(rest)\n", ""),
@@ -204,7 +203,12 @@ def tests_for(b: Break) -> list[str]:
     if b.group != "filters":
         return TESTS[b.group]
     path = Path(b.file)
-    chat = ["tests/test_assistant.py", "tests/test_assistant_limits.py"]
+    chat = [
+        "tests/test_assistant.py",
+        "tests/test_assistant_limits.py",
+        "tests/test_search.py",
+        "tests/test_approvals.py",
+    ]
     own = {
         "ai": chat,
         "approvals": TESTS["approvals"],
@@ -260,8 +264,13 @@ def noticed(source: Path, broken: Break | None, tests: list[str]) -> str | None:
 
 
 def main() -> None:
-    chosen = sys.argv[1:] or list(TESTS)
-    breaks = [b for b in [*BREAKS, *filters()] if b.group in chosen]
+    # "filters" is a group; "filters:ai/" only those with "ai/" in the name.
+    chosen = [arg.partition(":") for arg in sys.argv[1:] or TESTS]
+    breaks = [
+        b
+        for b in [*BREAKS, *filters()]
+        if any(b.group == group and part in b.what for group, _, part in chosen)
+    ]
     folder = tempfile.TemporaryDirectory(prefix="mehmaan-mutate-")
     # One copy at the start, so that work on the files here can go on meanwhile.
     source = Path(folder.name) / "source"

@@ -65,4 +65,4 @@
 | 61 | The tests watch every SQL statement of the app, and fail if one on a restaurant's table does not name the restaurant | Row-level security hid forgotten filters from every other test | Tests that do so on purpose have to say it |
 | 62 | Backup and restore use `pg_dump` inside the database container, as superuser | Same version as the server; row-level security hides rows from everybody else | A hosted database needs its own way, see `DEPLOY.md` |
 | 63 | Restoring only works into a new database | A slip cannot overwrite the running one | The address has to be changed afterwards |
-| 64 | Pictures of all screens are taken in every test run | The script was broken and nobody saw it, because CI left it out | About as long as a third of the browser tests |
+| 64 | Pictures of all screens are taken in every test run | The script was broken and nobody saw it, because CI left it out | About 2.5 of 11 minutes of browser tests on GitHub |

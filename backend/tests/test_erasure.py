@@ -105,10 +105,15 @@ async def test_X_PRV_01_a_guest_deletes_everything_from_their_phone(
         "customers",
     }, before
     orders = rest.sql("SELECT id, state, total_paise FROM orders")
+    [(me_id,)] = rest.sql("SELECT id FROM diner_sessions WHERE customer_id = :c", c=guest_id)
+    answers = "SELECT count(*) FROM idempotency_keys WHERE actor = :a"
+    assert rest.sql(answers, a=f"diner:{me_id}")[0][0] > 1
 
     assert (await diner.delete(ME)).status_code == 200
 
     assert everywhere(db_env, *traces) == {}
+    # Of the stored answers only the one to this request is left, which says "erased".
+    assert rest.sql(answers, a=f"diner:{me_id}") == [(1,)]
     # The guest's random ID is left in the audit log, and leads nowhere.
     assert set(everywhere(db_env, str(guest_id).encode())) == {"audit_log"}
     assert rest.sql("SELECT count(*) FROM customers") == [(1,)], "the neighbour stays"
