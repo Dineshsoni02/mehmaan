@@ -1,9 +1,9 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import { useLang } from "@/lib/i18n";
 import { rupees } from "@/lib/money";
-import type { Item } from "@/lib/schemas";
+import type { Item, OptionGroup } from "@/lib/schemas";
 import { DishArt } from "./dish-art";
 import { Allergens, DietMark, SpiceMark } from "./dish-marks";
 
@@ -25,5 +25,55 @@ export function DishDetails({ item, children }: { item: Item; children?: ReactNo
       {children}
       <Allergens item={item} />
     </div>
+  );
+}
+
+/** Nothing is chosen in advance: a spice level nobody picked is a wrong order. */
+export function OptionPicker({
+  group,
+  chosen,
+  onChange,
+}: {
+  group: OptionGroup;
+  chosen: string[];
+  onChange: (next: string[]) => void;
+}) {
+  const { t, name } = useLang();
+  const id = useId();
+  const single = group.max_select === 1 && group.min_select === 1;
+  return (
+    <fieldset>
+      <legend className="flex w-full items-baseline justify-between pb-2">
+        <span className="font-semibold">{name(group)}</span>
+        <span className="text-sm text-muted">{group.min_select > 0 ? t.choose(group.min_select) : t.optional}</span>
+      </legend>
+      <div className="flex flex-col gap-2">
+        {group.options.map((option) => {
+          const on = chosen.includes(option.id);
+          const full = !single && !on && chosen.length >= group.max_select;
+          return (
+            <label
+              key={option.id}
+              className={`flex min-h-12 items-center gap-3 rounded-md border px-3 ${on ? "border-leaf bg-leaf-soft" : "border-control"} ${option.in_stock ? "cursor-pointer" : "opacity-60"}`}
+            >
+              <input
+                type={single ? "radio" : "checkbox"}
+                name={id}
+                checked={on}
+                disabled={!option.in_stock || full}
+                onChange={() =>
+                  onChange(single ? [option.id] : on ? chosen.filter((x) => x !== option.id) : [...chosen, option.id])
+                }
+                className="size-5 shrink-0 accent-leaf"
+              />
+              <span className="optical flex-1">{name(option)}</span>
+              <span className="optical tnum text-sm text-muted">
+                {!option.in_stock ? t.soldOut : option.price_delta_paise ? `${option.price_delta_paise > 0 ? "+" : ""}${rupees(option.price_delta_paise)}` : ""}
+              </span>
+            </label>
+          );
+        })}
+      </div>
+    </fieldset>
   );
 }

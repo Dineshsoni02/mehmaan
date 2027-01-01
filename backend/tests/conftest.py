@@ -108,6 +108,7 @@ def settings(db_env: dict[str, str]) -> Settings:
         table_token_key="test-only-key-" + "x" * 32,
         web_origin=ORIGIN,
         cookie_secure=False,
+        stream_beat_s=0.3,
         # Every test shares one address, so the shared server gets high limits.
         # The limits themselves are tested on their own server.
         rate_ip_per_min=1_000_000,

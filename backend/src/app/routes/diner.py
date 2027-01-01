@@ -3,25 +3,42 @@ the request, so there is no parameter to tamper with."""
 
 from __future__ import annotations
 
+import uuid
 from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, Request, Response
-from pydantic import BaseModel, Field
+from fastapi.responses import JSONResponse, StreamingResponse
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.deps import (
     DINER_COOKIE,
     DbDep,
+    DinerCtx,
     DinerTx,
     LimiterDep,
     SettingsDep,
     client_ip,
     find_diner,
 )
-from app.errors import AppError
+from app.errors import AppError, unauthorized
+from app.events import Hub, last_seq
 from app.menu import MenuOut, load_diner_menu
-from app.models import DinerSession, DiningTable, TableSession, Tenant
+from app.models import DinerSession, DiningTable, Order, TableSession, Tenant
+from app.order_states import State
+from app.orders import (
+    MAX_QUANTITY,
+    CartOut,
+    DinerOrderOut,
+    cancel_by_diner,
+    describe,
+    read_cart,
+    set_line,
+    submit_cart,
+)
+from app.routes.board import Cursor, LastEventId, resume_from, sse
 from app.security import CookieToken, TableToken
 
 router = APIRouter(prefix="/api/diner", tags=["diner"])
@@ -129,3 +146,121 @@ async def current_session(tx: DinerTx) -> VisitOut:
 @router.get("/menu")
 async def menu(tx: DinerTx) -> MenuOut:
     return await load_diner_menu(tx.db, tx.tenant_id)
+
+
+# --- Cart and orders -------------------------------------------------------
+
+
+class CartLineIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    menu_item_id: uuid.UUID
+    option_ids: list[uuid.UUID] = Field(default=[], max_length=20)
+    quantity: int = Field(ge=0, le=MAX_QUANTITY, strict=True)
+
+
+@router.get("/cart")
+async def get_cart(tx: DinerTx) -> CartOut:
+    return await read_cart(tx.db, tx.tenant_id, tx.session.id)
+
+
+@router.put("/cart/lines")
+async def put_line(body: CartLineIn, tx: DinerTx) -> JSONResponse:
+    return await tx.reply(await set_line(tx.db, tx.tenant_id, tx.session.id, **body.model_dump()))
+
+
+class SubmitIn(BaseModel):
+    """What the diner saw and agreed to. If it no longer matches, nothing is ordered."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    cart_id: uuid.UUID
+    version: int = Field(ge=1, strict=True)
+    expected_total_paise: int = Field(ge=0, strict=True)
+
+
+async def _describe(tx: DinerCtx, orders: list[Order]) -> list[DinerOrderOut]:
+    mine = {o.id for o in orders if o.diner_session_id == tx.session.id}
+    return [
+        DinerOrderOut(**o.model_dump(exclude={"flags"}), flags=[], mine=o.id in mine)
+        for o in await describe(tx.db, tx.tenant_id, orders)
+    ]
+
+
+@router.post("/orders", status_code=201)
+async def submit(body: SubmitIn, tx: DinerTx) -> JSONResponse:
+    order = await submit_cart(
+        tx.db, tx.tenant_id, tx.session.id, tx.table_session.id, **body.model_dump()
+    )
+    [out] = await _describe(tx, [order])
+    return await tx.reply(out, 201)
+
+
+class OrdersOut(BaseModel):
+    """Everything this table has ordered during the visit, newest round first."""
+
+    orders: list[DinerOrderOut]
+    table_total_paise: int
+    cursor: int
+    now: datetime
+
+
+@router.get("/orders")
+async def list_orders(tx: DinerTx) -> OrdersOut:
+    cursor = await last_seq(tx.db, tx.tenant_id)
+    orders = (
+        await tx.db.scalars(
+            select(Order)
+            .where(Order.tenant_id == tx.tenant_id, Order.table_session_id == tx.table_session.id)
+            .order_by(Order.round.desc())
+            .limit(50)
+        )
+    ).all()
+    closed = (State.REJECTED, State.CANCELLED)
+    return OrdersOut(
+        orders=await _describe(tx, list(orders)),
+        table_total_paise=sum(o.total_paise for o in orders if o.state not in closed),
+        cursor=cursor,
+        now=datetime.now(UTC),
+    )
+
+
+@router.post("/orders/{order_id}/cancel")
+async def cancel(order_id: uuid.UUID, tx: DinerTx) -> JSONResponse:
+    order = await cancel_by_diner(tx.db, tx.tenant_id, tx.session.id, tx.table_session.id, order_id)
+    [out] = await _describe(tx, [order])
+    return await tx.reply(out)
+
+
+@router.get("/stream")
+async def diner_stream(
+    request: Request,
+    db: DbDep,
+    settings: SettingsDep,
+    after: Cursor = None,
+    last_event_id: LastEventId = None,
+) -> StreamingResponse:
+    token = CookieToken.parse(request.cookies.get(DINER_COOKIE))
+    if token is None:
+        raise unauthorized("scan_required", "Scan the code on your table.")
+
+    async def allowed(s: AsyncSession) -> bool:
+        return await find_diner(s, token) is not None
+
+    async with db.tenant_tx(token.tenant_id) as s:
+        found = await find_diner(s, token)
+        if found is None:
+            raise unauthorized("session_ended", "This visit has ended. Scan the code again.")
+        table_session_id = found[1].id
+    hub: Hub = request.app.state.hub
+    hub.check_room(f"diner:{token.hash.hex()}")
+    return sse(
+        hub.stream(
+            token.tenant_id,
+            f"diner:{token.hash.hex()}",
+            resume_from(after, last_event_id),
+            still_allowed=allowed,
+            table_session_id=table_session_id,
+            beat_s=settings.stream_beat_s,
+        )
+    )

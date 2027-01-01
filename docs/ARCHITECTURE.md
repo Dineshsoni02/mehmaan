@@ -1,0 +1,58 @@
+# Architecture
+
+```mermaid
+flowchart LR
+  P[Diner's phone] --> W[Next.js web app]
+  T[Staff tablet] --> W
+  W -- "/api/*" --> A[FastAPI]
+  A --> D[(Postgres)]
+  K[Worker] --> D
+  D -- NOTIFY --> A
+```
+
+- **Web** (`web/`): Next.js. Renders the diner's first page with data in it, and passes `/api/*` on to the API, so the browser sees one origin.
+- **API** (`backend/src/app`): all rules live here. Holds no state that matters; it can restart at any time.
+- **Worker** (`python -m app.worker`): closes unanswered orders each second, tidies old rows each minute. Two at once are harmless.
+- **Postgres:** the only store. Also carries live notifications.
+
+## Tenants
+
+Three database roles: an administrator that only creates the others, an owner for migrations and seed, and the app role for API and worker. The app role cannot bypass row-level security, and the API refuses to start with a role that can. Each transaction sets `app.tenant_id` for its own duration, so a pooled connection carries nothing over. Foreign keys include the tenant, so a row cannot point into another restaurant.
+
+`tenant_directory` maps a restaurant code to its ID before a tenant is known, and has no row-level security on purpose. `worker_heartbeats` holds no restaurant data.
+
+## Sending an order
+
+1. The cart is on the server. The phone sends "make it 3", never "one more", so a repeat does no harm.
+2. Submit names the cart, its version and the total the diner saw.
+3. In one transaction the API locks the cart, the visit and the dishes (in ID order), then checks version, stock and price, copies names and prices into the order, takes the portions, and writes the history and the live event.
+4. A cart can become only one order: the database has a unique constraint on it. A second submit gets the first order back.
+
+The diner is told "sent" only after the commit.
+
+## Order states
+
+```mermaid
+stateDiagram-v2
+  [*] --> awaiting_staff
+  awaiting_staff --> accepted: staff
+  awaiting_staff --> rejected: staff, or time ran out
+  awaiting_staff --> cancelled: diner
+  accepted --> preparing: staff
+  preparing --> ready: staff
+  ready --> served: staff
+  accepted --> cancelled: staff
+  preparing --> cancelled: staff
+```
+
+The reason for closing is stored with the order, so the diner can be told whether staff refused or nobody answered. Portions go back on the menu only if cooking had not started.
+
+## Live updates
+
+Server-sent events. Each restaurant has a counter that is raised inside the transaction that makes the change, so numbers have no gaps and appear in order. An event says only what kind of thing changed and which order.
+
+The stream sends a beat every 5 seconds. A screen that hears nothing for 12 seconds shows a banner and reconnects with the last number it saw. On every connect it also reads the whole list again, so nothing can be missed, however long it was away. Each beat also checks that the session is still valid.
+
+## Money
+
+Integers in paise. Tax is added up per rate; CGST and SGST are half each, rounded half up. The total is rounded to the nearest rupee, and the difference is shown as its own line.

@@ -7,6 +7,8 @@ from urllib.parse import urlsplit
 import httpx
 
 from app.config import Settings
+from app.db import Database
+from app.worker import beat
 from conftest import alembic, drop, drop_and_create, serve
 from tcp_proxy import TcpProxy
 
@@ -32,6 +34,9 @@ async def app_behind_proxy(settings: Settings) -> AsyncIterator[tuple[httpx.Asyn
 async def test_X_OPS_01_health_and_readiness_with_database_up_then_down(
     settings: Settings,
 ) -> None:
+    db = Database(settings)
+    await beat(db)
+    await db.close()
     async with app_behind_proxy(settings) as (client, proxy):
         assert (await client.get("/healthz")).status_code == 200
         ready = await client.get("/readyz")

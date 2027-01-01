@@ -139,6 +139,10 @@
     background: var(--bg);
     -webkit-text-size-adjust: 100%;
   }
+  /* The page behind a sheet stays still, however many sheets come and go. */
+  html:has(dialog[open]) {
+    overflow: hidden;
+  }
   body {
     background: var(--bg);
     color: var(--ink);

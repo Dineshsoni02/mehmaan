@@ -57,3 +57,27 @@ export async function signIn(page: Page, r: Restaurant, username: "owner" | "sta
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
 }
+
+/** Puts a dish in the order from the menu, choosing the named options if it has any. */
+export async function add(page: Page, dish: string, options: string[] = []) {
+  await page.getByRole("button", { name: `Add ${dish}` }).click();
+  if (options.length === 0) return;
+  const sheet = page.getByRole("dialog");
+  for (const option of options) await sheet.getByText(option, { exact: true }).click();
+  await sheet.getByRole("button", { name: /^Add for/ }).click();
+  await expect(sheet).toBeHidden();
+}
+
+export async function sendOrder(page: Page) {
+  await page.getByRole("button", { name: /^View order/ }).click();
+  await page.getByRole("button", { name: /^Send order/ }).click();
+  await expect(page.getByRole("dialog", { name: "Your table's orders" })).toBeVisible();
+}
+
+export const closeSheet = (page: Page) => page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
+
+/** How often the bell has really rung on this page. */
+export const rings = (page: Page) =>
+  page.evaluate(() => Number(document.documentElement.dataset.bellRings ?? 0));
+
+export const column = (page: Page, name: string | RegExp) => page.getByRole("region", { name });

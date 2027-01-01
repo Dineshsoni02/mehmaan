@@ -14,10 +14,12 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.config import Settings, get_settings
 from app.db import Database
 from app.errors import AppError, ReplayResponse
+from app.events import Hub
 from app.limits import RateLimiter
 from app.logs import configure_logging
 from app.middleware import Edge, error_response
-from app.routes import diner, staff
+from app.routes import board, diner, staff
+from app.worker import worker_alive
 
 log = logging.getLogger("app")
 
@@ -32,7 +34,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.db = db
         try:
             await db.assert_safe_role()
-            yield
+            hub = Hub(db)
+            app.state.hub = hub
+            hub.start()
+            try:
+                yield
+            finally:
+                await hub.stop()
         finally:
             await db.close()
 
@@ -42,6 +50,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_middleware(Edge, settings=settings, limiter=app.state.limiter)
     app.include_router(diner.router)
     app.include_router(staff.router)
+    app.include_router(board.router)
 
     @app.exception_handler(AppError)
     async def app_error(_: Request, exc: AppError) -> JSONResponse:
@@ -80,10 +89,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def readyz(request: Request) -> JSONResponse:
         db: Database = request.app.state.db
         try:
-            await db.ping()
+            working = await worker_alive(db)
         except Exception as exc:
             log.warning("database not reachable", extra={"error": type(exc).__name__})
             return JSONResponse({"status": "unavailable", "database": "down"}, status_code=503)
-        return JSONResponse({"status": "ok", "database": "up"})
+        return JSONResponse(
+            {
+                "status": "ok" if working else "unavailable",
+                "database": "up",
+                "worker": "up" if working else "down",
+            },
+            status_code=200 if working else 503,
+        )
 
     return app

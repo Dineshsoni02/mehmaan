@@ -93,6 +93,10 @@ export function Sheet({
   );
 }
 
+/** Where focus goes when a sheet closes. A sheet opened from another sheet hands on the
+ *  place of the first one, because the button it was opened with is gone by then. */
+const returnTo = new WeakMap<Element, HTMLElement>();
+
 function SheetBody({
   onClose,
   title,
@@ -113,14 +117,16 @@ function SheetBody({
   useEffect(() => {
     const dialog = ref.current;
     if (!dialog) return;
-    const before = document.activeElement;
+    const active = document.activeElement;
+    const opener = active?.closest("dialog");
+    const target = (opener && returnTo.get(opener)) ?? active;
+    if (target instanceof HTMLElement) returnTo.set(dialog, target);
     dialog.showModal();
-    const overflow = document.documentElement.style.overflow;
-    document.documentElement.style.overflow = "hidden";
     return () => {
       dialog.close();
-      document.documentElement.style.overflow = overflow;
-      if (before instanceof HTMLElement && before.isConnected) before.focus();
+      const back = returnTo.get(dialog);
+      // Not if another sheet has taken over meanwhile.
+      if (back?.isConnected && !document.querySelector("dialog[open]")) back.focus();
     };
   }, []);
 

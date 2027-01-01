@@ -78,6 +78,103 @@ export const DiningTable = z.object({
   link: z.url(),
 });
 
+const Totals = z.object({
+  subtotal_paise: paise,
+  cgst_paise: paise,
+  sgst_paise: paise,
+  round_off_paise: paise,
+  total_paise: paise,
+});
+
+const ChosenOption = z.object({
+  id: z.uuid(),
+  name_en: z.string(),
+  name_hi: z.string(),
+  price_delta_paise: paise,
+});
+
+export const CartLine = z.object({
+  menu_item_id: z.uuid(),
+  option_ids: z.array(z.uuid()),
+  options: z.array(ChosenOption),
+  name_en: z.string(),
+  name_hi: z.string(),
+  art: z.string(),
+  diet: Diet,
+  quantity: z.int(),
+  unit_price_paise: paise,
+  line_total_paise: paise,
+  available: z.boolean(),
+});
+
+export const Cart = z.object({
+  id: z.uuid().nullable(),
+  version: z.int(),
+  item_count: z.int(),
+  lines: z.array(CartLine),
+  totals: Totals,
+});
+
+export const OrderState = z.enum([
+  "awaiting_staff",
+  "accepted",
+  "preparing",
+  "ready",
+  "served",
+  "rejected",
+  "cancelled",
+]);
+
+export const Order = z.object({
+  id: z.uuid(),
+  number: z.int(),
+  round: z.int(),
+  table: z.string(),
+  state: OrderState,
+  close_reason: z.string().nullable(),
+  flags: z.array(z.string()),
+  item_count: z.int(),
+  lines: z.array(
+    z.object({
+      name_en: z.string(),
+      name_hi: z.string(),
+      diet: Diet,
+      options: z.array(ChosenOption),
+      quantity: z.int(),
+      unit_price_paise: paise,
+      line_total_paise: paise,
+    }),
+  ),
+  totals: Totals,
+  submitted_at: z.string(),
+  expires_at: z.string(),
+  acknowledged_at: z.string().nullable(),
+  state_changed_at: z.string(),
+});
+
+export const DinerOrder = Order.extend({ mine: z.boolean() });
+export const DinerOrders = z.object({
+  orders: z.array(DinerOrder),
+  table_total_paise: paise,
+  cursor: z.int(),
+  now: z.string(),
+});
+export const Board = z.object({ orders: z.array(Order), cursor: z.int(), now: z.string() });
+
+export const TableVisit = z.object({
+  table_id: z.uuid(),
+  since: z.string(),
+  rounds: z.int(),
+  unfinished: z.int(),
+  total_paise: paise,
+});
+
+export const Settings = z.object({
+  accept_timeout_s: z.int(),
+  flag_items: z.int(),
+  flag_value_paise: paise,
+});
+
 export type Option = z.infer<typeof Option>;
 export type OptionGroup = z.infer<typeof OptionGroup>;
 export type Item = z.infer<typeof Item>;
@@ -88,3 +185,12 @@ export type StaffMenu = z.infer<typeof StaffMenu>;
 export type Visit = z.infer<typeof Visit>;
 export type Me = z.infer<typeof Me>;
 export type DiningTable = z.infer<typeof DiningTable>;
+export type Cart = z.infer<typeof Cart>;
+export type CartLine = z.infer<typeof CartLine>;
+export type OrderState = z.infer<typeof OrderState>;
+export type Order = z.infer<typeof Order>;
+export type DinerOrder = z.infer<typeof DinerOrder>;
+export type DinerOrders = z.infer<typeof DinerOrders>;
+export type Board = z.infer<typeof Board>;
+export type TableVisit = z.infer<typeof TableVisit>;
+export type Settings = z.infer<typeof Settings>;

@@ -28,6 +28,9 @@ class Settings(BaseSettings):
     staff_session_hours: int = Field(default=12, ge=1, le=24)
     diner_session_hours: int = Field(default=6, ge=1, le=24)
 
+    # How often an idle live screen hears from us. Its "connection lost" alarm depends on it.
+    stream_beat_s: float = Field(default=5, gt=0, le=20)
+
     # Requests per minute. The per-address limit is high on purpose: everyone on the
     # restaurant's Wi-Fi shares one address.
     rate_ip_per_min: int = Field(default=900, ge=1)

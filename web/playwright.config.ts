@@ -18,7 +18,11 @@ export default defineConfig({
   timeout: 60_000,
   expect: { timeout: 10_000 },
   reporter: [["list"]],
-  use: { baseURL: origin, trace: "retain-on-failure", ...devices["Desktop Chrome"] },
+  use: {
+    baseURL: origin,
+    trace: "retain-on-failure",
+    ...devices["Desktop Chrome"],
+  },
   projects: [{ name: "chromium" }],
   webServer: [
     {

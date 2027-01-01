@@ -25,6 +25,7 @@ from app.deps import (
     client_ip,
 )
 from app.errors import AppError, not_found
+from app.events import emit
 from app.menu import (
     CategoryOut,
     Diet,
@@ -280,6 +281,7 @@ async def create_item(body: ItemIn, tx: StaffTx) -> JSONResponse:
     tx.db.add(item)
     await tx.db.flush()
     tx.audit("menu.item_created", "menu_item", item.id, price_paise=item.price_paise)
+    await emit(tx.db, tx.tenant_id, "menu")
     return await tx.reply(await _item_out(tx, item), 201)
 
 
@@ -295,6 +297,7 @@ async def update_item(item_id: uuid.UUID, body: ItemIn, tx: StaffTx) -> JSONResp
             setattr(item, name, value)
     if changed:
         tx.audit("menu.item_updated", "menu_item", item.id, changed=changed)
+        await emit(tx.db, tx.tenant_id, "menu")
     return await tx.reply(await _item_out(tx, item))
 
 
@@ -311,6 +314,7 @@ async def set_stock(item_id: uuid.UUID, body: StockIn, tx: StaffTx) -> JSONRespo
         in_stock=body.in_stock,
         stock_count=body.stock_count,
     )
+    await emit(tx.db, tx.tenant_id, "menu")
     return await tx.reply(await _item_out(tx, item))
 
 
@@ -348,7 +352,7 @@ def _table_out(table: DiningTable, settings: Settings, expires_at: int = 0) -> T
     )
 
 
-async def _lock_table(tx: StaffCtx, table_id: uuid.UUID) -> DiningTable:
+async def lock_table(tx: StaffCtx, table_id: uuid.UUID) -> DiningTable:
     table = await tx.db.scalar(
         select(DiningTable)
         .where(DiningTable.tenant_id == tx.tenant_id, DiningTable.id == table_id)
@@ -393,7 +397,7 @@ async def update_table(
     table_id: uuid.UUID, body: TableEdit, tx: StaffTx, settings: SettingsDep
 ) -> JSONResponse:
     tx.require_owner()
-    table = await _lock_table(tx, table_id)
+    table = await lock_table(tx, table_id)
     table.label, table.seats, table.active = body.label, body.seats, body.active
     await _flush_label(tx)
     tx.audit("table.updated", "table", table.id, **body.model_dump())
@@ -404,7 +408,7 @@ async def update_table(
 async def rotate_code(table_id: uuid.UUID, tx: StaffTx, settings: SettingsDep) -> JSONResponse:
     """Any staff member can do this: it is the answer to someone ordering from home. The
     old code stops working, and so does every phone that came in with it."""
-    table = await _lock_table(tx, table_id)
+    table = await lock_table(tx, table_id)
     table.code_version += 1
     tx.audit("table.code_rotated", "table", table.id, code_version=table.code_version)
     return await tx.reply(_table_out(table, settings))

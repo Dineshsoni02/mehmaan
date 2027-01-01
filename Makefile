@@ -2,7 +2,7 @@
 SHELL := /bin/bash
 API := cd backend && uv run --env-file ../.env
 
-.PHONY: help setup dev stop check lint types test test-api test-web links audit secrets reset-db
+.PHONY: help setup dev stop check lint types test test-api test-web shots links audit secrets reset-db
 
 help: ## Show this list
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | sed -E 's/:.*## /\t/' | expand -t 14
@@ -17,7 +17,7 @@ setup: ## Install everything, create .env, prepare and seed the database
 	$(API) alembic upgrade head
 	$(API) python -m app.cli seed
 
-dev: ## Start database, API and web; Ctrl+C stops the apps
+dev: ## Start database, API, worker and web; Ctrl+C stops the apps
 	./scripts/dev.sh
 
 stop: ## Stop the database container (data is kept)
@@ -43,6 +43,9 @@ test-web: ## Web unit tests, then browser tests against the real stack
 	docker compose up -d --wait db
 	cd web && npm test
 	set -a && . ./.env && set +a && cd web && npx playwright test $(ARGS)
+
+shots: ## Pictures of every screen, in web/.shots
+	SHOTS=1 $(MAKE) test-web ARGS=screenshots
 
 links: ## Print the table links of the demo restaurant
 	@$(API) python -m app.cli links

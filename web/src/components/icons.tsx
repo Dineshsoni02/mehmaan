@@ -4,6 +4,7 @@ const paths = {
   close: "M6 6l12 12M18 6L6 18",
   check: "M5 12.5l4.5 4.5L19 7.5",
   plus: "M12 5v14M5 12h14",
+  up: "M6 15l6-6 6 6",
   minus: "M5 12h14",
   search: "M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM15.5 15.5L20 20",
   filter: "M4 7h16M7 12h10M10 17h4",

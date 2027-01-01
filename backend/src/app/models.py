@@ -13,6 +13,7 @@ from typing import Any
 
 from sqlalchemy import (
     ARRAY,
+    BigInteger,
     Boolean,
     CheckConstraint,
     DateTime,
@@ -23,6 +24,7 @@ from sqlalchemy import (
     MetaData,
     Text,
     UniqueConstraint,
+    Uuid,
     func,
     text,
 )
@@ -77,6 +79,10 @@ class Tenant(IdMixin, CreatedMixin, Base):
     name_en: Mapped[str]
     name_hi: Mapped[str] = mapped_column(server_default="")
     timezone: Mapped[str] = mapped_column(server_default="Asia/Kolkata")
+    # How long staff have to answer a new order, and which orders get a flag.
+    accept_timeout_s: Mapped[int] = mapped_column(server_default="300")
+    flag_items: Mapped[int] = mapped_column(server_default="20")
+    flag_value_paise: Mapped[int] = mapped_column(server_default="500000")
 
 
 class TenantDirectory(Base):
@@ -285,3 +291,182 @@ class IdempotencyKey(Base):
     status_code: Mapped[int | None]
     response: Mapped[dict[str, Any] | None]
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
+class Cart(TenantMixin, CreatedMixin, Base):
+    """A draft on one phone. `version` goes up with every change; (id, version) names
+    exactly what the diner saw, and is what makes submitting safe to repeat."""
+
+    __tablename__ = "carts"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "id"),
+        tenant_fk("diner_session_id", "diner_sessions"),
+        Index(
+            "uq_carts_one_open",
+            "tenant_id",
+            "diner_session_id",
+            unique=True,
+            postgresql_where=text("submitted_at IS NULL"),
+        ),
+    )
+
+    diner_session_id: Mapped[uuid.UUID]
+    version: Mapped[int] = mapped_column(server_default="1")
+    submitted_at: Mapped[datetime | None]
+
+
+class CartLine(TenantMixin, CreatedMixin, Base):
+    __tablename__ = "cart_items"
+    __table_args__ = (
+        tenant_fk("cart_id", "carts"),
+        tenant_fk("menu_item_id", "menu_items"),
+        UniqueConstraint("tenant_id", "cart_id", "menu_item_id", "option_ids"),
+        Index(None, "tenant_id", "menu_item_id"),
+        CheckConstraint("quantity BETWEEN 1 AND 50", name="quantity_range"),
+    )
+
+    cart_id: Mapped[uuid.UUID]
+    menu_item_id: Mapped[uuid.UUID]
+    quantity: Mapped[int]
+    option_ids: Mapped[list[uuid.UUID]] = mapped_column(ARRAY(Uuid))  # sorted
+
+
+class Order(TenantMixin, Base):
+    """One round. Later rounds from the same visit share `table_session_id`."""
+
+    __tablename__ = "orders"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "id"),
+        # The database's own guarantee that one cart becomes one order.
+        UniqueConstraint("tenant_id", "cart_id", "cart_version"),
+        UniqueConstraint("tenant_id", "number"),
+        UniqueConstraint("tenant_id", "table_session_id", "round"),
+        tenant_fk("table_session_id", "table_sessions"),
+        tenant_fk("diner_session_id", "diner_sessions"),
+        tenant_fk("cart_id", "carts"),
+        Index(None, "tenant_id", "diner_session_id"),
+        Index(None, "tenant_id", "state", "submitted_at"),
+        CheckConstraint(
+            "state IN ('awaiting_staff','accepted','preparing','ready','served',"
+            "'rejected','cancelled')",
+            name="state_known",
+        ),
+        CheckConstraint(
+            "(state IN ('rejected','cancelled')) = (close_reason IS NOT NULL)",
+            name="closed_has_reason",
+        ),
+        CheckConstraint(
+            "total_paise = subtotal_paise + cgst_paise + sgst_paise + round_off_paise",
+            name="total_adds_up",
+        ),
+    )
+
+    table_session_id: Mapped[uuid.UUID]
+    diner_session_id: Mapped[uuid.UUID]
+    cart_id: Mapped[uuid.UUID]
+    cart_version: Mapped[int]
+    number: Mapped[int]
+    round: Mapped[int]
+    state: Mapped[str] = mapped_column(server_default="awaiting_staff")
+    close_reason: Mapped[str | None]
+    flags: Mapped[list[str]] = mapped_column(server_default=text("'{}'"))
+    item_count: Mapped[int]
+    subtotal_paise: Mapped[int]
+    cgst_paise: Mapped[int]
+    sgst_paise: Mapped[int]
+    round_off_paise: Mapped[int]
+    total_paise: Mapped[int]
+    submitted_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    expires_at: Mapped[datetime]
+    acknowledged_at: Mapped[datetime | None]
+    state_changed_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
+class OrderLine(TenantMixin, Base):
+    """Names and prices are copies from the moment of ordering. Later menu changes never
+    reach them."""
+
+    __tablename__ = "order_items"
+    __table_args__ = (
+        tenant_fk("order_id", "orders"),
+        tenant_fk("menu_item_id", "menu_items"),
+        Index(None, "tenant_id", "order_id", "position"),
+        Index(None, "tenant_id", "menu_item_id"),
+        CheckConstraint("quantity > 0", name="quantity_positive"),
+        CheckConstraint("line_total_paise = unit_price_paise * quantity", name="line_adds_up"),
+    )
+
+    order_id: Mapped[uuid.UUID]
+    menu_item_id: Mapped[uuid.UUID]
+    position: Mapped[int]
+    name_en: Mapped[str]
+    name_hi: Mapped[str]
+    diet: Mapped[str]
+    options: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)
+    unit_price_paise: Mapped[int]
+    quantity: Mapped[int]
+    line_total_paise: Mapped[int]
+    tax_rate_bp: Mapped[int]
+
+
+class OrderEvent(TenantMixin, Base):
+    """Append-only history of an order: who moved it, from what, to what, why."""
+
+    __tablename__ = "order_events"
+    __table_args__ = (
+        tenant_fk("order_id", "orders"),
+        Index(None, "tenant_id", "order_id", "at"),
+    )
+
+    order_id: Mapped[uuid.UUID]
+    at: Mapped[datetime] = mapped_column(server_default=func.now())
+    actor_type: Mapped[str]
+    actor_id: Mapped[uuid.UUID | None]
+    from_state: Mapped[str | None]
+    to_state: Mapped[str]
+    reason: Mapped[str | None]
+
+
+class TenantCounter(Base):
+    """Last numbers handed out. Updating the row locks it until commit, so numbers become
+    visible in order and without gaps: a reader that has seen 7 can never miss 6."""
+
+    __tablename__ = "tenant_counters"
+
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("tenants.id", ondelete="CASCADE"), primary_key=True
+    )
+    event_seq: Mapped[int] = mapped_column(BigInteger, server_default="0")
+    order_number: Mapped[int] = mapped_column(server_default="0")
+
+
+class StreamEvent(Base):
+    """What live screens are told: "this changed", never the data itself."""
+
+    __tablename__ = "stream_events"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["tenant_id", "table_session_id"],
+            ["table_sessions.tenant_id", "table_sessions.id"],
+            ondelete="CASCADE",
+        ),
+        Index(None, "tenant_id", "table_session_id"),
+        Index(None, "tenant_id", "at"),
+    )
+
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("tenants.id", ondelete="CASCADE"), primary_key=True
+    )
+    seq: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    kind: Mapped[str]
+    order_id: Mapped[uuid.UUID | None]
+    # Empty: not about one table. Diners are sent only their own visit and menu changes.
+    table_session_id: Mapped[uuid.UUID | None]
+    at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
+class WorkerHeartbeat(Base):
+    __tablename__ = "worker_heartbeats"
+
+    name: Mapped[str] = mapped_column(primary_key=True)
+    beat_at: Mapped[datetime]

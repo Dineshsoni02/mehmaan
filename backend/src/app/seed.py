@@ -15,6 +15,7 @@ from app.models import (
     MenuOptionGroup,
     StaffUser,
     Tenant,
+    TenantCounter,
     TenantDirectory,
 )
 from app.security import hash_password
@@ -38,6 +39,7 @@ def create_tenant(
     set_tenant(conn, tenant_id)
     conn.execute(insert(Tenant).values(id=tenant_id, slug=slug, name_en=name_en, name_hi=name_hi))
     conn.execute(insert(TenantDirectory).values(slug=slug, tenant_id=tenant_id))
+    conn.execute(insert(TenantCounter).values(tenant_id=tenant_id))
     return tenant_id
 
 

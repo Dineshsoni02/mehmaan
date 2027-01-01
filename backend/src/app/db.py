@@ -55,10 +55,6 @@ class Database:
         async with self._sessions() as session, session.begin():
             yield session
 
-    async def ping(self) -> None:
-        async with self.engine.connect() as conn:
-            await conn.execute(text("SELECT 1"))
-
     async def assert_safe_role(self) -> None:
         """Refuse to run as a role that row-level security does not bind.
 

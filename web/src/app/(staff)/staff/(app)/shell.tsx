@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { createContext, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { CommandPalette, type Command } from "@/components/command-palette";
 import { Icon, type IconName } from "@/components/icons";
 import { Blank, Button, IconButton, LanguageButton, ThemeButton } from "@/components/ui";
@@ -10,6 +10,7 @@ import { api, ApiError } from "@/lib/api";
 import { useLang } from "@/lib/i18n";
 import { Me } from "@/lib/schemas";
 import { errorText } from "@/lib/strings";
+import { LiveBoardProvider, useBoard } from "./live-board";
 
 const StaffContext = createContext<Me | null>(null);
 
@@ -20,13 +21,11 @@ export function useMe(): Me {
 }
 
 export function StaffShell({ children }: { children: React.ReactNode }) {
-  const { t, lang } = useLang();
+  const { t } = useLang();
   const router = useRouter();
-  const path = usePathname();
   const [me, setMe] = useState<Me | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [attempt, setAttempt] = useState(0);
-  const [palette, setPalette] = useState(false);
 
   useEffect(() => {
     const stop = new AbortController();
@@ -39,36 +38,6 @@ export function StaffShell({ children }: { children: React.ReactNode }) {
       });
     return () => stop.abort();
   }, [router, attempt]);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
-        e.preventDefault();
-        setPalette((open) => !open);
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
-
-  const pages: { href: string; label: string; icon: IconName }[] = [
-    { href: "/staff/menu", label: t.menu, icon: "book" },
-    { href: "/staff/tables", label: t.tables, icon: "table" },
-  ];
-
-  async function signOut() {
-    try {
-      await api("/api/staff/logout", { method: "POST" });
-    } finally {
-      router.replace("/staff/login");
-    }
-  }
-
-  const commands: Command[] = [
-    ...pages.map((p) => ({ label: p.label, icon: p.icon, run: () => router.push(p.href) })),
-    { label: t.printCodes, icon: "print", run: () => router.push("/staff/codes") },
-    { label: t.signOut, icon: "out", run: signOut },
-  ];
 
   if (!me) {
     return (
@@ -97,6 +66,56 @@ export function StaffShell({ children }: { children: React.ReactNode }) {
 
   return (
     <StaffContext value={me}>
+      <LiveBoardProvider>
+        <Frame me={me}>{children}</Frame>
+      </LiveBoardProvider>
+    </StaffContext>
+  );
+}
+
+function Frame({ me, children }: { me: Me; children: React.ReactNode }) {
+  const { t, lang } = useLang();
+  const router = useRouter();
+  const path = usePathname();
+  const board = useBoard();
+  const [palette, setPalette] = useState(false);
+  const waiting = board.orders?.filter((o) => o.state === "awaiting_staff").length ?? 0;
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setPalette((open) => !open);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const pages: { href: string; label: string; icon: IconName }[] = [
+    { href: "/staff/orders", label: t.board, icon: "orders" },
+    { href: "/staff/menu", label: t.menu, icon: "book" },
+    { href: "/staff/tables", label: t.tables, icon: "table" },
+    { href: "/staff/settings", label: t.settings, icon: "cog" },
+  ];
+
+  async function signOut() {
+    try {
+      await board.flush();
+      await api("/api/staff/logout", { method: "POST" });
+    } finally {
+      router.replace("/staff/login");
+    }
+  }
+
+  const commands: Command[] = [
+    ...pages.map((p) => ({ label: p.label, icon: p.icon, run: () => router.push(p.href) })),
+    { label: t.printCodes, icon: "print", run: () => router.push("/staff/codes") },
+    { label: t.signOut, icon: "out", run: signOut },
+  ];
+
+  return (
+    <>
       <div className="flex min-h-dvh flex-col md:flex-row">
         <nav
           aria-label="mehmaan"
@@ -114,12 +133,19 @@ export function StaffShell({ children }: { children: React.ReactNode }) {
                 <span className={`grid h-8 w-14 place-items-center rounded-full ${on ? "bg-leaf-soft" : ""}`}>
                   <Icon name={p.icon} />
                 </span>
+                {p.icon === "orders" && waiting > 0 && (
+                  <span className="tnum optical absolute top-1 left-1/2 ml-3 min-w-6 rounded-full bg-chilli px-1.5 text-center text-xs font-bold text-on-chilli">
+                    {waiting}
+                    <span className="sr-only"> {t.columns.new}</span>
+                  </span>
+                )}
                 {p.label}
               </Link>
             );
           })}
         </nav>
         <div className="min-w-0 flex-1 pb-24 md:pb-6">
+          {board.alerts}
           <header className="flex items-center justify-between gap-2 border-b border-line px-4 py-2">
             <div className="min-w-0">
               <p className="truncate font-semibold">{lang === "hi" ? me.restaurant_hi : me.restaurant_en}</p>
@@ -136,7 +162,7 @@ export function StaffShell({ children }: { children: React.ReactNode }) {
         </div>
       </div>
       <CommandPalette open={palette} onClose={() => setPalette(false)} commands={commands} />
-    </StaffContext>
+    </>
   );
 }
 
@@ -161,8 +187,6 @@ export function useResource<T>(load: (signal: AbortSignal) => Promise<T>) {
       });
     return () => stop.abort();
   }, [loader, router, turn]);
-  return useMemo(
-    () => ({ data, setData, error, reload: () => setTurn((n) => n + 1) }),
-    [data, error],
-  );
+  const reload = useCallback(() => setTurn((n) => n + 1), []);
+  return { data, setData, error, reload };
 }

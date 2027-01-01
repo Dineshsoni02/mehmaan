@@ -21,7 +21,7 @@ from app.db import Database, UnsafeDatabaseRoleError
 from app.main import create_app
 from app.models import Base, MenuItem
 from conftest import serve
-from restaurant import Browser, Restaurant
+from restaurant import Browser, Restaurant, order
 
 MakeRestaurant = Callable[[], Awaitable[Restaurant]]
 
@@ -41,7 +41,12 @@ def api_routes(settings: Settings) -> list[tuple[str, str]]:
 
 def sample_ids(r: Restaurant) -> dict[str, uuid.UUID]:
     """A real ID of restaurant `r` for every path parameter the API has."""
-    return {"item_id": r.items["Dal makhani"], "table_id": r.tables["4"]}
+    orders = r.sql("SELECT id FROM orders LIMIT 1")
+    return {
+        "item_id": r.items["Dal makhani"],
+        "table_id": r.tables["4"],
+        "order_id": orders[0][0] if orders else uuid.uuid4(),
+    }
 
 
 def valid_body(path: str, r: Restaurant) -> dict[str, Any] | None:
@@ -58,6 +63,7 @@ def valid_body(path: str, r: Restaurant) -> dict[str, Any] | None:
         "/api/staff/menu/items/{item_id}": item,
         "/api/staff/menu/items/{item_id}/stock": {"in_stock": False},
         "/api/staff/tables/{table_id}": {"label": "X", "seats": 2},
+        "/api/staff/orders/{order_id}/move": {"to": "accepted"},
     }
     return bodies.get(path)
 
@@ -66,6 +72,7 @@ async def test_X_TEN_01_every_endpoint_refuses_another_tenants_ids(
     make_restaurant: MakeRestaurant, settings: Settings
 ) -> None:
     a, b = await make_restaurant(), await make_restaurant()
+    await order(await b.diner(), b, {"Dal makhani": 1})
     ids = sample_ids(b)
     before = snapshot(b)
     checked = 0
@@ -92,7 +99,9 @@ async def test_X_TEN_01_lists_and_bodies_never_contain_another_tenant(
     make_restaurant: MakeRestaurant, settings: Settings
 ) -> None:
     a, b = await make_restaurant(), await make_restaurant()
-    foreign = {str(i) for i in (*b.items.values(), *b.tables.values(), b.tenant_id)} | {b.slug}
+    theirs = await order(await b.diner(), b, {"Dal makhani": 1})
+    foreign = {str(i) for i in (*b.items.values(), *b.tables.values(), b.tenant_id)}
+    foreign |= {b.slug, theirs["id"]}
     owner, diner = await a.staff("owner"), await a.diner()
     for method, path in api_routes(settings):
         if method != "GET" or "{" in path or path.endswith("/stream"):
@@ -112,12 +121,21 @@ async def test_X_TEN_01_lists_and_bodies_never_contain_another_tenant(
         "diet": "veg",
     }
     assert (await owner.post("/api/staff/menu/items", json=body)).status_code == 404
+    line = {"menu_item_id": str(b.items["Dal makhani"]), "quantity": 1}
+    assert (await diner.put("/api/diner/cart/lines", json=line)).status_code == 404
+    cart = b.sql("SELECT id, version FROM carts")[0]
+    stolen = {"cart_id": str(cart[0]), "version": cart[1], "expected_total_paise": 25200}
+    assert (await diner.post("/api/diner/orders", json=stolen)).status_code == 404
+    ack = await owner.post("/api/staff/board/acknowledge", json={"order_ids": [theirs["id"]]})
+    assert ack.json() == {"acknowledged": 0}
 
 
 def snapshot(r: Restaurant) -> list[Any]:
     return [
         r.sql("SELECT id, name_en, in_stock, price_paise FROM menu_items ORDER BY id"),
         r.sql("SELECT id, label, code_version, active FROM dining_tables ORDER BY id"),
+        r.sql("SELECT id, state, acknowledged_at FROM orders ORDER BY id"),
+        r.sql("SELECT id, closed_at FROM table_sessions ORDER BY id"),
     ]
 
 

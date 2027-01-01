@@ -1,13 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { z } from "zod";
 import { Blank, Button, Field, inputClass, Notice, Sheet, useToast } from "@/components/ui";
 import { api } from "@/lib/api";
 import { useLang } from "@/lib/i18n";
-import { DiningTable } from "@/lib/schemas";
+import { DiningTable, TableVisit } from "@/lib/schemas";
+import { rupees } from "@/lib/money";
 import { errorText } from "@/lib/strings";
+import { useBoard } from "../live-board";
 import { useMe, useResource } from "../shell";
 
 export default function TablesPage() {
@@ -17,8 +19,35 @@ export default function TablesPage() {
   const tables = useResource((signal) =>
     api("/api/staff/tables", { schema: z.array(DiningTable), signal }),
   );
+  const visits = useResource((signal) =>
+    api("/api/staff/visits", { schema: z.array(TableVisit), signal }),
+  );
+  // Every change in the restaurant moves the cursor, so the list follows the board.
+  const { cursor } = useBoard();
+  const { reload } = visits;
+  useEffect(() => reload(), [cursor, reload]);
+  // A scan alone is not an event: nobody has to react to it.
+  useEffect(() => {
+    const timer = setInterval(reload, 20_000);
+    return () => clearInterval(timer);
+  }, [reload]);
+  const toast = useToast();
+  const [clearing, setClearing] = useState<DiningTable | null>(null);
+  const [busy, setBusy] = useState(false);
   const [code, setCode] = useState<string | null>(null);
   const [form, setForm] = useState<DiningTable | "new" | null>(null);
+
+  async function clear(table: DiningTable) {
+    setBusy(true);
+    try {
+      await api(`/api/staff/tables/${table.id}/clear`, { method: "POST" });
+      setClearing(null);
+    } catch (error) {
+      toast(errorText(t, error), "alert");
+    }
+    visits.reload();
+    setBusy(false);
+  }
 
   const replace = (table: DiningTable) =>
     tables.setData((all) =>
@@ -54,26 +83,70 @@ export default function TablesPage() {
         </div>
       </div>
       <ul className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 lg:grid-cols-3">
-        {tables.data.map((table) => (
-          <li key={table.id} className={`flex flex-col gap-3 rounded-lg border p-4 ${table.active ? "border-transparent bg-surface" : "border-dashed border-control"}`}>
-            <div>
-              <h2 className="display text-xl">{t.table(table.label)}</h2>
-              <p className="text-sm text-muted">{table.active ? t.seatsN(table.seats) : t.tableOff}</p>
-            </div>
-            <div className="mt-auto flex gap-2">
-              <Button className="flex-1" aria-label={t.codeFor(table.label)} onClick={() => setCode(table.id)}>
-                {t.showCode}
-              </Button>
-              {owner && (
-                <Button className="flex-1" aria-label={`${t.editTable}: ${table.label}`} onClick={() => setForm(table)}>
-                  {t.editTable}
+        {tables.data.map((table) => {
+          const visit = visits.data?.find((v) => v.table_id === table.id);
+          return (
+            <li
+              key={table.id}
+              className={`flex flex-col gap-3 rounded-lg border-2 p-4 ${!table.active ? "border-dashed border-control" : visit ? "border-leaf bg-surface" : "border-transparent bg-surface"}`}
+            >
+              <div>
+                <h2 className="display text-xl">{t.table(table.label)}</h2>
+                <p className="text-sm text-muted">
+                  {table.active ? t.seatsN(table.seats) : t.tableOff}
+                  {table.active && visits.data && !visit && `, ${t.free}`}
+                </p>
+                {visit && (
+                  <p className="pt-1 font-semibold">
+                    {t.inUse(visit.rounds)}
+                    {visit.rounds > 0 && <span className="tnum">, {rupees(visit.total_paise)}</span>}
+                  </p>
+                )}
+              </div>
+              <div className="mt-auto flex flex-wrap gap-2">
+                {visit && (
+                  <Button
+                    look="primary"
+                    className="basis-full"
+                    aria-label={`${t.clearTable}: ${table.label}`}
+                    disabled={visit.unfinished > 0}
+                    title={visit.unfinished > 0 ? t.errors.table_busy : undefined}
+                    onClick={() => setClearing(table)}
+                  >
+                    {t.clearTable}
+                  </Button>
+                )}
+                <Button className="flex-1" aria-label={`${t.showCode}: ${table.label}`} onClick={() => setCode(table.id)}>
+                  {t.showCode}
                 </Button>
-              )}
-            </div>
-          </li>
-        ))}
+                {owner && (
+                  <Button className="flex-1" aria-label={`${t.editTable}: ${table.label}`} onClick={() => setForm(table)}>
+                    {t.editTable}
+                  </Button>
+                )}
+              </div>
+            </li>
+          );
+        })}
       </ul>
 
+      <Sheet
+        open={clearing !== null}
+        onClose={() => setClearing(null)}
+        title={clearing ? `${t.clearTable}: ${clearing.label}` : ""}
+      >
+        {clearing && (
+          <div className="flex flex-col gap-4">
+            <p>{t.clearSure}</p>
+            <div className="flex flex-wrap gap-2">
+              <Button look="primary" busy={busy} onClick={() => clear(clearing)}>
+                {t.clearTable}
+              </Button>
+              <Button onClick={() => setClearing(null)}>{t.cancel}</Button>
+            </div>
+          </div>
+        )}
+      </Sheet>
       <Sheet open={shown !== null} onClose={() => setCode(null)} title={shown ? t.codeFor(shown.label) : ""}>
         {shown && <CodePanel key={shown.id} table={shown} onChange={replace} />}
       </Sheet>

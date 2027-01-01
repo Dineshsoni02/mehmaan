@@ -121,3 +121,50 @@ class Restaurant:
         response = await client.post("/api/diner/session", json={"token": self.token(label)})
         assert response.status_code == 200, response.text
         return client
+
+
+async def fill(
+    diner: Browser, rest: Restaurant, dishes: dict[str, int], *, options: list[str] | None = None
+) -> dict[str, Any]:
+    """Put dishes in the cart and return it. Required options take the first choice."""
+    menu = {i["id"]: i for i in (await diner.get("/api/diner/menu")).json()["items"]}
+    cart: dict[str, Any] = {}
+    for name, quantity in dishes.items():
+        item = menu[str(rest.items[name])]
+        chosen = [
+            o["id"]
+            for g in item["option_groups"]
+            for k, o in enumerate(g["options"])
+            if (options and o["name_en"] in options)
+            or (not options and k == 0 and g["min_select"] > 0)
+        ]
+        response = await diner.put(
+            "/api/diner/cart/lines",
+            json={"menu_item_id": item["id"], "option_ids": chosen, "quantity": quantity},
+        )
+        assert response.status_code == 200, response.text
+        cart = response.json()
+    return cart
+
+
+async def send(diner: Browser, cart: dict[str, Any], **changes: Any) -> httpx.Response:
+    return await diner.post(
+        "/api/diner/orders",
+        json={
+            "cart_id": cart["id"],
+            "version": cart["version"],
+            "expected_total_paise": cart["totals"]["total_paise"],
+            **changes,
+        },
+    )
+
+
+async def order(diner: Browser, rest: Restaurant, dishes: dict[str, int]) -> dict[str, Any]:
+    response = await send(diner, await fill(diner, rest, dishes))
+    assert response.status_code == 201, response.text
+    result: dict[str, Any] = response.json()
+    return result
+
+
+async def move(staff: Browser, order_id: str, to: str, reason: str | None = None) -> httpx.Response:
+    return await staff.post(f"/api/staff/orders/{order_id}/move", json={"to": to, "reason": reason})

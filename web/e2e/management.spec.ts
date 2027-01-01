@@ -34,7 +34,7 @@ test("a replaced table code stops working for links and for phones already insid
   const staff = await device(browser, TABLET);
   await signIn(staff, restaurant);
   await staff.goto("/staff/tables");
-  await staff.getByRole("button", { name: "Code for table 4" }).click();
+  await staff.getByRole("button", { name: "QR code: 4", exact: true }).click();
   const before = await staff.getByRole("link", { name: "Open as a diner" }).getAttribute("href");
   await staff.getByRole("button", { name: "Make a new code" }).click();
   await staff.getByRole("button", { name: "Replace the code" }).click();

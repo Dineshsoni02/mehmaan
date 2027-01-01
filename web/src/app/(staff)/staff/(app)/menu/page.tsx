@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { DishArt } from "@/components/dish-art";
 import { DietMark } from "@/components/dish-marks";
 import { Blank, Button, Field, IconButton, inputClass, Sheet, Switch, useToast } from "@/components/ui";
@@ -10,6 +10,7 @@ import { matches, noFilters } from "@/lib/menu-search";
 import { rupees } from "@/lib/money";
 import { Category, StaffItem, StaffMenu } from "@/lib/schemas";
 import { errorText } from "@/lib/strings";
+import { useBoard } from "../live-board";
 import { useMe, useResource } from "../shell";
 import { DishForm } from "./dish-form";
 
@@ -19,6 +20,10 @@ export default function MenuPage() {
   const toast = useToast();
   const owner = me.role === "owner";
   const menu = useResource((signal) => api("/api/staff/menu", { schema: StaffMenu, signal }));
+  // Orders use up counted portions, so the numbers follow the board.
+  const { cursor } = useBoard();
+  const { reload } = menu;
+  useEffect(() => reload(), [cursor, reload]);
   const [text, setText] = useState("");
   const [editing, setEditing] = useState<StaffItem | "new" | null>(null);
   const [addingSection, setAddingSection] = useState(false);
