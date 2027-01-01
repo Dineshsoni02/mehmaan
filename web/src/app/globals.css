@@ -1,0 +1,186 @@
+@import "tailwindcss";
+@import "@fontsource-variable/anek-devanagari/wdth.css";
+
+/*
+ * Colour roles. Names say what a colour is for, not what it looks like.
+ *   leaf   brand and navigation (banana leaf, curry leaf)
+ *   haldi  "add this": the one warm call to action
+ *   chilli needs a person now: new orders, errors. Never decoration
+ */
+:root {
+  color-scheme: light;
+  --bg: #eef4ea;
+  --surface: #ffffff;
+  --raised: #ffffff;
+  --sunken: #e2ecdd;
+  --ink: #14231a;
+  --muted: #4b5d50;
+  --line: #cfdcc9;
+  --control: #7b8f7e;
+  --leaf: #17593a;
+  --on-leaf: #ffffff;
+  --leaf-soft: #d5e8d8;
+  --haldi: #f5b21a;
+  --on-haldi: #271a00;
+  --haldi-soft: #fdeec6;
+  --chilli: #b4231a;
+  --on-chilli: #ffffff;
+  --chilli-soft: #fbe3df;
+  --scrim: rgb(10 22 15 / 0.5);
+  --shade: 0 1px 2px rgb(20 35 26 / 0.08), 0 8px 24px -12px rgb(20 35 26 / 0.22);
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0d1410;
+  --surface: #161f19;
+  --raised: #1f2a22;
+  --sunken: #0a100c;
+  --ink: #ecf3ea;
+  --muted: #a5b6a6;
+  --line: #2c3a30;
+  --control: #6d8172;
+  --leaf: #86d3a0;
+  --on-leaf: #05200f;
+  --leaf-soft: #1d3a28;
+  --haldi: #f7be3e;
+  --on-haldi: #271a00;
+  --haldi-soft: #3a2e10;
+  --chilli: #ff8c7c;
+  --on-chilli: #2b0502;
+  --chilli-soft: #44201b;
+  --scrim: rgb(0 0 0 / 0.62);
+  --shade: 0 1px 2px rgb(0 0 0 / 0.4), 0 10px 28px -14px rgb(0 0 0 / 0.8);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="system"] {
+    color-scheme: dark;
+    --bg: #0d1410;
+    --surface: #161f19;
+    --raised: #1f2a22;
+    --sunken: #0a100c;
+    --ink: #ecf3ea;
+    --muted: #a5b6a6;
+    --line: #2c3a30;
+    --control: #6d8172;
+    --leaf: #86d3a0;
+    --on-leaf: #05200f;
+    --leaf-soft: #1d3a28;
+    --haldi: #f7be3e;
+    --on-haldi: #271a00;
+    --haldi-soft: #3a2e10;
+    --chilli: #ff8c7c;
+    --on-chilli: #2b0502;
+    --chilli-soft: #44201b;
+    --scrim: rgb(0 0 0 / 0.62);
+    --shade: 0 1px 2px rgb(0 0 0 / 0.4), 0 10px 28px -14px rgb(0 0 0 / 0.8);
+  }
+}
+
+@theme inline {
+  --color-*: initial;
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-raised: var(--raised);
+  --color-sunken: var(--sunken);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-control: var(--control);
+  --color-leaf: var(--leaf);
+  --color-on-leaf: var(--on-leaf);
+  --color-leaf-soft: var(--leaf-soft);
+  --color-haldi: var(--haldi);
+  --color-on-haldi: var(--on-haldi);
+  --color-haldi-soft: var(--haldi-soft);
+  --color-chilli: var(--chilli);
+  --color-on-chilli: var(--on-chilli);
+  --color-chilli-soft: var(--chilli-soft);
+  --color-scrim: var(--scrim);
+  --color-white: #fff;
+
+  --font-sans: "Anek Devanagari Variable", "Noto Sans Devanagari", system-ui, sans-serif;
+
+  /* Type scale: 1.2 steps from 16 px. Devanagari needs the taller line heights. */
+  --text-xs: 0.8125rem;
+  --text-xs--line-height: 1.45;
+  --text-sm: 0.9375rem;
+  --text-sm--line-height: 1.45;
+  --text-base: 1.0625rem;
+  --text-base--line-height: 1.5;
+  --text-lg: 1.25rem;
+  --text-lg--line-height: 1.35;
+  --text-xl: 1.5rem;
+  --text-xl--line-height: 1.25;
+  --text-2xl: 2rem;
+  --text-2xl--line-height: 1.15;
+  --text-3xl: 2.75rem;
+  --text-3xl--line-height: 1.05;
+
+  --radius-sm: 0.5rem;
+  --radius-md: 0.75rem;
+  --radius-lg: 1.125rem;
+  --radius-xl: 1.75rem;
+  --shadow-card: var(--shade);
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@layer base {
+  html {
+    background: var(--bg);
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    min-height: 100dvh;
+    overflow-wrap: break-word;
+  }
+  button,
+  [role="button"],
+  summary {
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+  button:disabled {
+    cursor: not-allowed;
+  }
+  :focus-visible {
+    outline: 3px solid var(--leaf);
+    outline-offset: 2px;
+  }
+}
+
+/* Wide, heavy cut of the same variable font. Used for names and big numbers. */
+@utility display {
+  font-stretch: 112%;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+@utility tnum {
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes attention {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

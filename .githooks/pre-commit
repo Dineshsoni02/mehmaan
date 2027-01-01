@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Stop a commit that contains something that looks like a secret.
+if ! command -v gitleaks >/dev/null; then
+  echo "gitleaks is not installed, so this commit was NOT scanned for secrets (CI will scan it)." >&2
+  exit 0
+fi
+exec gitleaks git --pre-commit --staged --redact --no-banner --log-level warn .

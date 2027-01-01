@@ -1,0 +1,20 @@
+# Stage 0 of the Docker plan: only Postgres runs in a container.
+name: mehmaan
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${DB_ADMIN_PASSWORD:?run "make setup" first}
+      POSTGRES_DB: postgres
+    ports: ["127.0.0.1:${DB_PORT:-5441}:5432"] # this machine only
+    volumes: ["dbdata:/var/lib/postgresql/data"]
+    healthcheck:
+      # -h forces TCP: the image's first-run init server only listens on a socket,
+      # so a socket check reports "ready" too early.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+volumes:
+  dbdata:

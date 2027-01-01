@@ -1,0 +1,17 @@
+.env
+.env.*
+!.env.example
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+node_modules/
+.next/
+.next-*/
+*.tsbuildinfo
+test-results/
+playwright-report/
+.DS_Store

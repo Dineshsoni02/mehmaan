@@ -1,0 +1,54 @@
+# `make help` lists the commands.
+SHELL := /bin/bash
+API := cd backend && uv run --env-file ../.env
+
+.PHONY: help setup dev stop check lint types test test-api test-web audit secrets reset-db
+
+help: ## Show this list
+	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | sed -E 's/:.*## /\t/' | expand -t 14
+
+setup: ## Install everything, create .env, prepare and seed the database
+	git config core.hooksPath .githooks
+	python3 scripts/setup_env.py
+	cd backend && uv sync --locked
+	cd web && npm ci
+	docker compose up -d --wait db
+	$(API) python -m app.cli bootstrap
+	$(API) alembic upgrade head
+	$(API) python -m app.cli seed
+
+dev: ## Start database, API and web; Ctrl+C stops the apps
+	./scripts/dev.sh
+
+stop: ## Stop the database container (data is kept)
+	docker compose stop
+
+check: lint types test ## Lint, types and every test
+
+lint: ## Ruff and ESLint
+	cd backend && uv run ruff check . && uv run ruff format --check .
+	cd web && npm run lint
+
+types: ## mypy and TypeScript
+	cd backend && uv run mypy
+	cd web && npm run typecheck
+
+test: test-api test-web ## Every test
+
+test-api: ## Python tests against a real Postgres
+	docker compose up -d --wait db
+	$(API) pytest
+
+test-web: ## Web checks
+	cd web && npx next build
+
+audit: ## Known vulnerabilities in dependencies
+	cd backend && uv export --quiet --no-dev --no-emit-project --format requirements-txt | uvx pip-audit --disable-pip --require-hashes -r /dev/stdin
+	cd web && npm audit --omit=dev --audit-level=high
+
+secrets: ## Scan the git history for secrets (needs gitleaks)
+	gitleaks git --redact --no-banner .
+
+reset-db: ## Delete this project's database and seed it again
+	docker compose down --volumes
+	$(MAKE) setup
