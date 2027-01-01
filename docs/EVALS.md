@@ -22,7 +22,7 @@ Two ways to find dishes, alone and together ("both" is what the app does):
 - **words:** Postgres full-text and trigram search over English, Hindi and romanised names.
 - **meaning:** vectors from `multilingual-e5-small` (int8, 135 MB, on this machine's CPU), compared exactly, without an index.
 
-30 test questions that were not used while tuning. "First" means that the first dish was right, "in 8" that a right one was among the first eight.
+30 test questions that were not used while tuning. **The builder of the search (the build agent) wrote all 30 of them, and knows the menu.** No guest and no owner has been asked. "First" means that the first dish was right, "in 8" that a right one was among the first eight.
 
 | Menu | Method | First | In 8 | English in 8 | Hindi in 8 | Hinglish in 8 | Median | 95th percentile |
 |---|---|---|---|---|---|---|---|---|
@@ -39,7 +39,7 @@ What this says, and does not say:
 
 - With 42 dishes either way is good enough. With 400, "both" puts the right dish first more often (24 against 20 on the test questions), but finds only one more within eight.
 - "Both" at 400 dishes still missed "chickpeas", "something for dessert" and "kuch thanda peene ko" (something cold to drink).
-- The sets are small: one question is 3 points. The questions were written by the author of the search, who knows the menu. The 400 dishes are generated and more alike than a real menu.
+- The sets are small: one question is 3 points. Questions by the builder are likely to be kinder than those of real guests. The 400 dishes are generated and more alike than a real menu.
 
 | Cost of the vectors | 42 dishes | 400 dishes |
 |---|---|---|

@@ -233,6 +233,41 @@ for (const scheme of ["light", "dark"] as const) {
     test(`X-UI-01 X-UI-04 the owner's pages, ${scheme}, ${lang}`, async ({ browser }) => {
       await look(await owner(browser, await createRestaurant({ offer })), ["menu", "offers", "settings"]);
     });
+
+    test(`X-UI-01 X-UI-04 guests, messages, reports and chats, ${scheme}, ${lang}`, async ({ browser }) => {
+      const hi = lang === "hi";
+      const r = await createRestaurant({ offer, history: true });
+      const phone = await device(browser, PHONE, { colorScheme: scheme, reducedMotion: "reduce" });
+      await scan(phone, r, "4");
+      if (hi) await phone.getByRole("button", { name: /Show in Hindi/ }).click();
+      await phone.getByRole("button", { name: hi ? "पूछें" : "Ask", exact: true }).click();
+      await phone.getByRole("dialog").getByRole("textbox").fill("My naan is cold, I want a refund");
+      await phone.keyboard.press("Enter");
+      await expect(phone.getByText(/told|staff|स्टाफ़/i).last()).toBeVisible();
+      await closeSheet(phone, hi ? "बंद करें" : "Close");
+      await phone.getByRole("button", { name: hi ? "आपकी जानकारी" : "Your details", exact: true }).click();
+      await phone.getByRole("dialog").getByRole("checkbox").last().check();
+      await check(phone, "your details, phone");
+      await phone.setViewportSize(TABLET_TALL);
+      await check(phone, "your details, tablet");
+
+      const page = await owner(browser, r);
+      await page.goto("/staff/messages");
+      await page.getByRole("button", { name: "New draft" }).click();
+      await page.getByRole("button", { name: "Write a draft" }).click();
+      await expect(page.getByLabel("Text in English")).toBeVisible();
+      await look(page, ["more", "customers", "messages", "reports", "chats"]);
+      await page.getByRole("link", { name: /refund/ }).click();
+      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+      await page.locator("summary").first().click();
+      await check(page, "one chat");
+      await page.setViewportSize(PHONE);
+      await check(page, "one chat, phone");
+      await page.goto("/staff/customers");
+      await page.getByRole("button", { name: /Asha Test/ }).click();
+      await expect(page.getByRole("dialog").getByRole("textbox")).toBeVisible();
+      await check(page, "one guest");
+    });
   }
 }
 

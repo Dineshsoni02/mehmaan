@@ -1,8 +1,7 @@
 import { add, BOOKS, bookTable, closeSheet, createRestaurant, device, PHONE, scan, sendOrder, signIn, TABLET, test, TABLET_TALL } from "./helpers";
 
-/** Pictures for a person to look at. Not a test: run with SHOTS=1, see `make shots`. */
-test.skip(!process.env.SHOTS, "only for taking pictures");
-
+/** Pictures for a person to look at, see `make shots`. They check little, but they run with
+ *  the other tests, or nobody notices when a screen they walk through has changed. */
 const dir = process.env.SHOTS_DIR ?? ".shots";
 
 for (const scheme of ["light", "dark"] as const) {
@@ -123,7 +122,6 @@ for (const [scheme, lang] of [["light", "en"], ["dark", "hi"]] as const) {
         await tablet.waitForLoadState("networkidle");
         await tablet.screenshot({ path: `${dir}/staff-${name}.png`, fullPage: true });
       }
-      await tablet.getByRole("switch").waitFor();
       await tablet.goto("/staff/offers");
       await tablet.getByRole("button", { name: "Add offer" }).click();
       await tablet.waitForTimeout(600);
@@ -182,6 +180,66 @@ for (const [scheme, lang] of [["light", "en"], ["dark", "hi"]] as const) {
     await tablet.goto("/staff/settings");
     await tablet.waitForLoadState("networkidle");
     await shot(tablet, "staff-settings-all");
+  });
+}
+
+for (const [scheme, lang] of [["light", "en"], ["dark", "hi"], ["dark", "en"], ["light", "hi"]] as const) {
+  test(`guests and reports ${scheme} ${lang}`, async ({ browser }) => {
+    const hi = lang === "hi";
+    const r = await createRestaurant({
+      ...BOOKS,
+      history: true,
+      offer: { name_en: "Lunch thali hour", name_hi: "दोपहर की छूट", percent_bp: 1000, max_discount_paise: 10000 },
+    });
+    const phone = await device(browser, { width: 390, height: 844 }, { colorScheme: scheme, deviceScaleFactor: 2 });
+    await scan(phone, r, "7");
+    if (hi) await phone.getByRole("button", { name: /Show in Hindi/ }).click();
+    await phone.getByRole("button", { name: hi ? "पूछें" : "Ask", exact: true }).click();
+    await phone.getByRole("dialog").getByRole("textbox").fill(hi ? "कुछ तीखा पनीर वाला" : "Something spicy with paneer");
+    await phone.keyboard.press("Enter");
+    await phone.getByText(hi ? /जोड़ सकता हूँ/ : /I can add one/).waitFor();
+    await closeSheet(phone, hi ? "बंद करें" : "Close");
+    await phone.getByRole("button", { name: hi ? "आपकी जानकारी" : "Your details", exact: true }).click();
+    await phone.getByRole("dialog").getByRole("checkbox").last().check();
+    await phone.waitForTimeout(600);
+    await phone.screenshot({ path: `${dir}/details-${scheme}-${lang}.png` });
+    const last = phone.getByRole("button", { name: hi ? "मेरा डेटा मिटाएँ" : "Delete my data" });
+    await last.click();
+    await phone.getByRole("button", { name: hi ? "सब मिटाएँ" : "Delete it all" }).scrollIntoViewIfNeeded();
+    await phone.screenshot({ path: `${dir}/details-end-${scheme}-${lang}.png` });
+
+    const page = await device(browser, TABLET);
+    await signIn(page, r, "owner");
+    await page.goto("/staff/messages");
+    await page.getByRole("button", { name: "New draft" }).click();
+    await page.getByRole("dialog").getByRole("combobox").selectOption({ index: 1 });
+    await page.waitForTimeout(600);
+    await page.screenshot({ path: `${dir}/draft-form.png` });
+    await page.getByRole("button", { name: "Write a draft" }).click();
+    await page.getByLabel("Text in English").waitFor();
+    await page.context().addCookies([
+      { name: "mh_staff_theme", value: scheme, url: page.url() },
+      { name: "mh_staff_lang", value: lang, url: page.url() },
+    ]);
+    for (const name of ["more", "customers", "messages", "reports", "chats"]) {
+      await page.goto(`/staff/${name}`);
+      await page.getByRole("heading", { level: 1 }).waitFor();
+      for (const [size, where] of [[TABLET, "tablet"], [PHONE, "phone"]] as const) {
+        await page.setViewportSize(size);
+        await page.waitForTimeout(300);
+        await page.screenshot({ path: `${dir}/${name}-${where}-${scheme}-${lang}.png`, fullPage: true });
+      }
+      if (name === "customers") {
+        await page.getByRole("button", { name: /Asha Test/ }).click();
+        await page.waitForTimeout(900);
+        await page.screenshot({ path: `${dir}/customer-${scheme}-${lang}.png` });
+      }
+      await page.setViewportSize(TABLET);
+    }
+    await page.getByRole("link", { name: /पनीर|paneer/ }).click();
+    await page.locator("summary").first().click();
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: `${dir}/chat-trace-${scheme}-${lang}.png`, fullPage: true });
   });
 }
 

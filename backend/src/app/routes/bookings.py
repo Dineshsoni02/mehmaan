@@ -21,7 +21,9 @@ from app import bookings
 from app.bookings import DAYS_AHEAD, MAX_PARTY, Rules
 from app.config import Settings
 from app.deps import DbDep, LimiterDep, SettingsDep, StaffTx, client_ip
+from app.erasure import Who, erase
 from app.errors import AppError, not_found
+from app.events import emit
 from app.models import Booking, DiningTable, Tenant, TenantDirectory
 from app.private import Vault, mask
 from app.routes.staff import Strict
@@ -40,6 +42,9 @@ def _phone(value: str) -> str:
     if not re.fullmatch(r"\+[1-9]\d{7,14}", plain):
         raise ValueError("not a phone number")
     return plain
+
+
+PhoneNumber = Annotated[str, StringConstraints(max_length=30), AfterValidator(_phone)]
 
 
 class RulesOut(BaseModel):
@@ -132,7 +137,7 @@ class BookingIn(Strict):
     starts_at: AwareDatetime
     party_size: Party
     name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=60)]
-    phone: Annotated[str, StringConstraints(max_length=30), AfterValidator(_phone)]
+    phone: PhoneNumber
     lang: Literal["en", "hi"] = "en"
 
 
@@ -181,6 +186,10 @@ class OwnBooking(BaseModel):
     starts_at: datetime
     party_size: int
     with_table: bool  # False: a large party that staff arrange by phone
+
+
+class ErasedOut(BaseModel):
+    erased: bool
 
 
 async def _own(s: AsyncSession, token: CookieToken) -> Booking:
@@ -237,6 +246,21 @@ async def cancel_own(
             raise AppError(409, "booking_moved_on", "This booking has begun.")
         booking = await bookings.change(s, booking, "cancelled", actor="guest", actor_id=None)
         return await _own_out(s, booking)
+
+
+@router.delete("/api/bookings/{booking_token}")
+async def erase_own(
+    booking_token: str, request: Request, db: DbDep, settings: SettingsDep, limiter: LimiterDep
+) -> ErasedOut:
+    """Name, number and the booking itself. A table that was still held is free again."""
+    limiter.check(f"book:{client_ip(request)}", settings.rate_booking_ip_per_min)
+    token = _parse(booking_token)
+    async with db.tenant_tx(token.tenant_id) as s:
+        booking = await _own(s, token)
+        await erase(s, token.tenant_id, Who(bookings=[booking.id]))
+        bookings.audit(s, booking, "erased", "guest", None)
+        await emit(s, token.tenant_id, "booking")
+    return ErasedOut(erased=True)
 
 
 # --- Staff -----------------------------------------------------------------

@@ -50,6 +50,7 @@ export default function SettingsPage() {
                   flag_value_paise: Number(form.get("value")) * 100,
                   approval_timeout_s: Number(form.get("decide")) * 60,
                   goodwill_limit_paise: Number(form.get("goodwill")) * 100,
+                  high_value_paise: Number(form.get("high")) * 100,
                 },
                 schema: Settings,
               }),
@@ -83,6 +84,11 @@ export default function SettingsPage() {
           <Field label={t.goodwillLabel} hint={t.goodwillHint}>
             {(p) => (
               <input {...p} name="goodwill" type="number" min={0} max={10000} required defaultValue={Math.round(now.goodwill_limit_paise / 100)} className={inputClass} />
+            )}
+          </Field>
+          <Field label={t.highValueLabel}>
+            {(p) => (
+              <input {...p} name="high" type="number" min={1} max={1000000} required defaultValue={Math.round(now.high_value_paise / 100)} className={inputClass} />
             )}
           </Field>
           {error !== null && <Notice tone="alert">{errorText(t, error)}</Notice>}

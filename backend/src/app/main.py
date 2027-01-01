@@ -24,7 +24,18 @@ from app.limits import RateLimiter
 from app.logs import configure_logging
 from app.middleware import Edge, error_response
 from app.private import Vault
-from app.routes import board, bookings, chat, diner, offers, requests, staff
+from app.routes import (
+    board,
+    bookings,
+    chat,
+    customers,
+    diner,
+    guest,
+    offers,
+    reports,
+    requests,
+    staff,
+)
 from app.worker import worker_alive
 
 log = logging.getLogger("app")
@@ -80,6 +91,9 @@ def create_app(settings: Settings | None = None, brain: Brain | None = None) -> 
     app.include_router(staff.router)
     app.include_router(board.router)
     app.include_router(bookings.router)
+    app.include_router(guest.router)
+    app.include_router(customers.router)
+    app.include_router(reports.router)
 
     @app.exception_handler(AppError)
     async def app_error(_: Request, exc: AppError) -> JSONResponse:

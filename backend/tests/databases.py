@@ -15,7 +15,9 @@ from psycopg import sql
 from app.bootstrap import bootstrap
 
 BACKEND = Path(__file__).resolve().parent.parent
-TEST_DB = "mehmaan_test"
+PREFIX = "mehmaan_test"
+# Another name lets a second run go on at the same time, like `make mutations`.
+TEST_DB = os.environ.get("MEHMAAN_TEST_DB", PREFIX)
 
 
 def with_db(url: str, name: str) -> str:
@@ -23,7 +25,7 @@ def with_db(url: str, name: str) -> str:
 
 
 def drop(name: str) -> None:
-    assert name.startswith(TEST_DB), "tests may only drop their own databases"
+    assert name.startswith(PREFIX), "tests may only drop their own databases"
     with psycopg.connect(os.environ["ADMIN_DATABASE_URL"], autocommit=True) as conn:
         conn.execute(
             sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(name))

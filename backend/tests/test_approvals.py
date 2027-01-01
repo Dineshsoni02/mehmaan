@@ -26,7 +26,7 @@ from app.db import Database
 from app.worker import run_once, tidy
 from chatting import say
 from conftest import free_port, until_up
-from databases import alembic, drop, drop_and_create
+from databases import TEST_DB, alembic, drop, drop_and_create
 from fake_brain import ScriptedBrain, calls, results, route
 from restaurant import Browser, Restaurant, fill, move, order, send
 
@@ -205,7 +205,7 @@ async def test_the_answer_must_be_about_what_was_shown(rest: Restaurant) -> None
 async def apart(settings: Settings) -> AsyncIterator[Restaurant]:
     """A restaurant in a database of its own. The shared test server must not see it, or it
     would finish the work that the killed one left behind."""
-    name = "mehmaan_test_restart"
+    name = f"{TEST_DB}_restart"
     env = await asyncio.to_thread(drop_and_create, name)
     done = await asyncio.to_thread(alembic, env, "upgrade", "head")
     assert done.returncode == 0, done.stderr
@@ -354,6 +354,70 @@ async def test_the_action_itself_looks_again(
         await db.close()
     assert did == why
     assert rest.sql("SELECT count(*) FROM orders") == [(0,)]
+
+
+@pytest.mark.parametrize("changed", ["order", "action"])
+async def test_X_APR_01_saved_arguments_that_change_after_the_yes_do_nothing(
+    rest: Restaurant, settings: Settings, changed: str
+) -> None:
+    """Staff agreed to cancel one order. Somebody then edits what the graph has saved."""
+    diner, staff = await rest.diner(), await rest.staff()
+    shown = await accepted(rest, diner, staff)
+    other = await accepted(rest, diner, staff, {"Masala chai": 1})
+    await ask_to_cancel(diner, shown)
+    await waiting(staff)
+    rest.sql("UPDATE approvals SET busy_until = now() + interval '1 hour'")  # keep the server off
+    db = Database(settings)
+    try:
+        [(approval_id,)] = rest.sql("SELECT id FROM approvals")
+        row = await approvals.read(db, rest.tenant_id, approval_id)
+        graph = approval_flow.build(InMemorySaver())
+        config: Any = approval_flow.thread(uuid.uuid4())
+        context = Approved(db, rest.tenant_id, approval_id)
+        await graph.ainvoke(approval_flow.start(row), config, context=context)
+        decide(rest, "approved")
+        edit: dict[str, Any] = {"args": {"order_id": other["id"]}}
+        if changed == "action":
+            item = {"menu_item_id": str(rest.items["Kulfi"]), "price_paise": 9000}
+            edit = {"action": approvals.GIFT, "args": item}
+        await graph.aupdate_state(config, edit)
+        yes: Any = Command(resume={"decisions": [{"type": "approve"}]})
+        end = await graph.ainvoke(yes, config, context=context)
+    finally:
+        await db.close()
+    assert end["why"] == "not_approved"
+    assert rest.sql("SELECT status, outcome FROM approvals") == [("stopped", "not_approved")]
+    assert rest.sql("SELECT state FROM orders") == [("accepted",), ("accepted",)]
+
+
+@pytest.mark.parametrize("yes", [True, False])
+async def test_X_APR_02_a_no_never_comes_near_the_action(
+    rest: Restaurant, settings: Settings, yes: bool
+) -> None:
+    """Two things stop a refused action: the graph takes another way, and the row forbids it.
+    This is the first one alone."""
+    diner, staff = await rest.diner(), await rest.staff()
+    await ask_to_cancel(diner, await accepted(rest, diner, staff))
+    await waiting(staff)
+    rest.sql("UPDATE approvals SET busy_until = now() + interval '1 hour'")  # keep the server off
+    db = Database(settings)
+    try:
+        [(approval_id,)] = rest.sql("SELECT id FROM approvals")
+        row = await approvals.read(db, rest.tenant_id, approval_id)
+        graph = approval_flow.build(InMemorySaver())
+        config: Any = approval_flow.thread(uuid.uuid4())
+        context = Approved(db, rest.tenant_id, approval_id)
+        await graph.ainvoke(approval_flow.start(row), config, context=context)
+        decide(rest, "approved" if yes else "rejected")
+        said: Any = Command(resume={"decisions": [{"type": "approve" if yes else "reject"}]})
+        steps = [
+            node
+            async for step in graph.astream(said, config, context=context, stream_mode="updates")
+            for node in step
+        ]
+    finally:
+        await db.close()
+    assert steps == (["ask", "recheck", "execute", "tell"] if yes else ["ask", "tell"])
 
 
 # --- X-APR-07: the model has no second say ---------------------------------

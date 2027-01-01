@@ -9,7 +9,7 @@ from datetime import UTC, datetime, timedelta
 from fastapi import APIRouter, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.background import BackgroundTask
@@ -29,7 +29,7 @@ from app.deps import (
 from app.errors import AppError, unauthorized
 from app.events import Hub, last_seq
 from app.menu import MenuOut, load_diner_menu
-from app.models import Approval, DinerSession, DiningTable, Order, TableSession, Tenant
+from app.models import Approval, Customer, DinerSession, DiningTable, Order, TableSession, Tenant
 from app.order_states import State
 from app.orders import (
     MAX_QUANTITY,
@@ -44,6 +44,7 @@ from app.orders import (
     submit_cart,
 )
 from app.routes.board import Cursor, LastEventId, resume_from, sse
+from app.routes.guest import guest_cookie
 from app.security import CookieToken, TableToken
 
 router = APIRouter(prefix="/api/diner", tags=["diner"])
@@ -118,12 +119,23 @@ async def start_session(
                 .on_conflict_do_nothing()
             )
             table_session = (await s.scalars(open_visit)).one()
+        known = CookieToken.parse(request.cookies.get(guest_cookie(tenant.id)))
+        guest_id = None
+        if known and known.tenant_id == tenant.id:
+            # A guest who asked to be remembered on this phone.
+            guest_id = await s.scalar(
+                update(Customer)
+                .where(Customer.tenant_id == tenant.id, Customer.token_hash == known.hash)
+                .values(last_seen_at=datetime.now(UTC))
+                .returning(Customer.id)
+            )
         cookie = CookieToken.new(tenant.id)
         lifetime = timedelta(hours=settings.diner_session_hours)
         s.add(
             DinerSession(
                 tenant_id=tenant.id,
                 table_session_id=table_session.id,
+                customer_id=guest_id,
                 token_hash=cookie.hash,
                 code_version=table.code_version,
                 expires_at=datetime.now(UTC) + lifetime,

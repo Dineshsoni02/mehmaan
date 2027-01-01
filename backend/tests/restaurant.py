@@ -107,7 +107,10 @@ class Restaurant:
             return run(conn)
 
     def browser(self) -> Browser:
-        client = Browser(base_url=self.base_url, timeout=20)
+        # The server closes an idle connection after 5 seconds. Let go of it before that, or a
+        # request may be sent into a connection that is just being closed.
+        limits = httpx.Limits(keepalive_expiry=2)
+        client = Browser(base_url=self.base_url, timeout=20, limits=limits)
         self.clients.append(client)
         return client
 

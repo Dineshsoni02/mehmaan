@@ -109,7 +109,7 @@ async def _approvals(tx: StaffCtx) -> list[ApprovalOut]:
         )
     ).all()
     rows = [row[0] for row in found]
-    about = await names(tx.db, rows)
+    about = await names(tx.db, tx.tenant_id, rows)
     orders = {
         o.id: o
         for o in await describe(

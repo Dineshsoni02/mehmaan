@@ -44,6 +44,9 @@ class Settings(BaseSettings):
     # Bookings, with name and number, are deleted this many days after the visit.
     retain_bookings_days: int = Field(default=90, ge=1, le=365)
 
+    # Guests who asked to be remembered are forgotten this many days after their last visit.
+    retain_customers_days: int = Field(default=365, ge=30, le=1095)
+
     # --- Assistant. Without a key it is off and everything else works. ---
     anthropic_api_key: SecretStr | None = None
     ai_enabled: bool = True  # the operator's kill switch, for every restaurant

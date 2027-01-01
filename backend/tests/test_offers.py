@@ -118,9 +118,10 @@ async def test_only_running_offers_reach_a_phone(rest: Restaurant) -> None:
     now = datetime.now(UTC)
     runs = make_offer(rest, percent_bp=1000)
     ended = make_offer(rest, percent_bp=1000, ends_at=now - timedelta(minutes=1))
+    later = make_offer(rest, percent_bp=1000, starts_at=now + timedelta(minutes=30))
     off = make_offer(rest, percent_bp=1000, active=False)
     assert [o["id"] for o in (await diner.get("/api/diner/offers")).json()] == [runs]
-    for hidden in (ended, off):
+    for hidden in (ended, later, off):
         response = await diner.put("/api/diner/cart/offer", json={"offer_id": hidden})
         assert response.status_code == 404
     sneaky = {"offer_id": runs, "percent_bp": 10000}

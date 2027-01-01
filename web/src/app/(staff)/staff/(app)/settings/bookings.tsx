@@ -65,6 +65,7 @@ export function BookingSettings({ owner }: { owner: boolean }) {
         </h2>
         <Switch checked={on} onChange={setEnabled} label={t.takeBookings} disabled={!owner} />
       </div>
+      <Notice>{t.bookingsNoMessage}</Notice>
       <fieldset disabled={!owner} className="flex flex-col gap-5">
         <div className="grid grid-cols-2 gap-3">
           <Field label={t.bookingOpens}>

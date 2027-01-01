@@ -14,6 +14,9 @@
 - **Assistant:** the model proposes, code decides. A new tool goes into `SAFE` or `RISKY` in `app/ai/tools.py`, takes no price, table or restaurant, and never pauses. Tests use `tests/fake_brain.py`; never report its answers as quality.
 - **Risky actions:** only through `approvals.py`. The action goes into a tool in `APPROVED_ONLY`, never into a skill. No model call and no pause inside it.
 - **Personal data** is sealed with `Vault` and never goes into events, logs, the audit log or `tx.reply()`.
+- **Deleting a person** happens only in `erasure.py`. A new table with something about a guest goes in there, and into `a_full_visit` in `test_erasure.py`.
+- **Recipients** come only from `may_be_written_to`. Nothing sends messages.
+- **Queries** on a restaurant's table name `tenant_id`, although row-level security would also hide the rest. The tests watch for it.
 - **Live events** only say that something changed. Screens read the list again.
 - **Text:** every string is in `web/src/lib/strings.ts`, in English and Hindi.
 - **Colour:** use the roles in `web/src/app/globals.css`. `haldi` means "add this"; `chilli` means a person must act now.

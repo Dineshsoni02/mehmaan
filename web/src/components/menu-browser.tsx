@@ -14,13 +14,16 @@ export function MenuBrowser({
   menu,
   onOpen,
   action,
+  vegFirst = false,
 }: {
   menu: Menu;
+  /** Starts with the vegetarian filter on, for a guest who asked for it. */
+  vegFirst?: boolean;
   onOpen: (item: Item) => void;
   action?: (item: Item) => ReactNode;
 }) {
   const { t, name } = useLang();
-  const [filters, setFilters] = useState<Filters>(noFilters);
+  const [filters, setFilters] = useState<Filters>({ ...noFilters, veg: vegFirst });
   const sections = useMemo(
     () =>
       menu.categories

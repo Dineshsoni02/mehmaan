@@ -116,6 +116,25 @@ async def test_M_BKG_02_times_and_sizes(open_house: Restaurant) -> None:
     assert (await book(rest, local(2, 20))).json()["code"] == "bookings_off"
 
 
+async def test_a_party_never_gets_a_table_that_is_too_small(open_house: Restaurant) -> None:
+    rest = open_house
+    rest.sql("UPDATE dining_tables SET seats = CASE label WHEN '4' THEN 2 ELSE 4 END")
+    rest.sql("UPDATE dining_tables SET active = (label IN ('4', '5'))")
+    assert (await book(rest, local(2, 20), 4)).status_code == 201
+    full = await book(rest, local(2, 20), 3)
+    assert (full.status_code, full.json()["code"]) == (409, "booking_full"), "4 only seats 2"
+    assert (await book(rest, local(2, 20), 2)).status_code == 201
+
+
+async def test_a_booking_that_has_begun_cannot_be_cancelled(open_house: Restaurant) -> None:
+    rest = open_house
+    token = (await book(rest, local(2, 20))).json()["token"]
+    rest.sql("UPDATE bookings SET starts_at = now() - interval '1 minute'")
+    gone = await rest.browser().post(f"/api/bookings/{token}/cancel")
+    assert (gone.status_code, gone.json()["code"]) == (409, "booking_moved_on")
+    assert rest.sql("SELECT status FROM bookings") == [("requested",)]
+
+
 async def test_M_BKG_03_near_midnight(open_house: Restaurant) -> None:
     rest = open_house
     when = local(2, 23, 30)

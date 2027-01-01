@@ -27,6 +27,7 @@ from app.db import Database
 from app.worker import tidy
 from chatting import follow, post, say, until_done
 from conftest import serve
+from databases import TEST_DB
 from fake_brain import ScriptedBrain, calls, route
 from restaurant import Browser, Restaurant, order
 
@@ -328,7 +329,7 @@ async def test_old_chats_are_deleted_with_their_memory(
     finally:
         await db.close()
     assert rest.sql("SELECT message FROM chat_turns") == [("a new chat",)]
-    with psycopg.connect(db_env["ADMIN_DATABASE_URL"].rsplit("/", 1)[0] + "/mehmaan_test") as conn:
+    with psycopg.connect(db_env["ADMIN_DATABASE_URL"].rsplit("/", 1)[0] + f"/{TEST_DB}") as conn:
         for table in ("checkpoints", "checkpoint_blobs", "checkpoint_writes"):
             left = conn.execute(
                 f"SELECT count(*) FROM assistant_memory.{table} WHERE thread_id = %s",

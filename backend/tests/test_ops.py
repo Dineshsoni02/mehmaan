@@ -12,7 +12,7 @@ from app.config import Settings
 from app.db import Database
 from app.worker import beat
 from conftest import serve
-from databases import alembic, drop, drop_and_create
+from databases import TEST_DB, alembic, drop, drop_and_create
 from tcp_proxy import TcpProxy
 
 
@@ -55,7 +55,7 @@ async def test_X_OPS_01_health_and_readiness_with_database_up_then_down(
 
 
 def test_X_OPS_02_migrations_up_down_one_step_and_up_again(db_env: dict[str, str]) -> None:
-    name = "mehmaan_test_migrations"
+    name = f"{TEST_DB}_migrations"
     env = drop_and_create(name)
     for args in (("upgrade", "head"), ("downgrade", "-1"), ("upgrade", "head"), ("check",)):
         result = alembic(env, *args)

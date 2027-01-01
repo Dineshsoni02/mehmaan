@@ -198,6 +198,7 @@ export const Settings = z.object({
   flag_value_paise: paise,
   approval_timeout_s: z.int(),
   goodwill_limit_paise: paise,
+  high_value_paise: paise,
 });
 
 export type Option = z.infer<typeof Option>;
@@ -353,3 +354,141 @@ export type DinerOrders = z.infer<typeof DinerOrders>;
 export type Board = z.infer<typeof Board>;
 export type TableVisit = z.infer<typeof TableVisit>;
 export type Settings = z.infer<typeof Settings>;
+
+// --- Guests, messages, reports, chats --------------------------------------
+
+export const GuestMe = z.object({
+  remembered: z.boolean(),
+  wording: z.int(),
+  retain_days: z.int(),
+  chat_days: z.int(),
+  name: z.string().nullable(),
+  phone_masked: z.string().nullable(),
+  messages: z.boolean(),
+  diet: z.enum(["veg"]).nullable(),
+  usual: z.array(z.uuid()),
+});
+
+export const SEGMENTS = ["new", "regular", "lapsed", "high_value"] as const;
+const Segment = z.enum(SEGMENTS);
+
+export const Customer = z.object({
+  id: z.uuid(),
+  name: z.string().nullable(),
+  phone_masked: z.string().nullable(),
+  messages: z.boolean(),
+  segments: z.array(Segment),
+  visits: z.int(),
+  spent_paise: paise,
+  last_visit_at: z.string().nullable(),
+  since: z.string(),
+});
+export const Customers = z.object({
+  total: z.int(),
+  segments: z.array(z.object({ segment: Segment, guests: z.int(), recipients: z.int() })),
+  customers: z.array(Customer),
+});
+export const CustomerDetail = Customer.extend({
+  diet: z.enum(["veg"]).nullable(),
+  notes: z.string(),
+  favourites: z.array(z.object({ name_en: z.string(), name_hi: z.string(), quantity: z.int() })),
+  consents: z.array(z.object({ at: z.string(), purpose: z.enum(["remember", "messages"]), granted: z.boolean() })),
+});
+export const Erased = z.object({ guests: z.int(), bookings: z.int() });
+
+export const Draft = z.object({
+  id: z.uuid(),
+  segment: Segment,
+  body_en: z.string(),
+  body_hi: z.string(),
+  source: z.enum(["template", "assistant"]),
+  created_at: z.string(),
+  updated_at: z.string(),
+});
+
+export const Report = z.object({
+  timezone: z.string(),
+  first_day: z.string(),
+  last_day: z.string(),
+  days: z.array(z.object({ day: z.string(), orders: z.int() })),
+  hours: z.array(z.int()),
+  top: z.array(z.object({ name_en: z.string(), name_hi: z.string(), quantity: z.int() })),
+  orders: z.int(),
+  accepted: z.int(),
+  rejected: z.int(),
+  timed_out: z.int(),
+  cancelled_by_staff: z.int(),
+  accept_median_s: z.int().nullable(),
+  accept_p90_s: z.int().nullable(),
+  chat_days: z.int(),
+  orders_with_assistant: z.int(),
+  chats: z.int(),
+  chats_completed: z.int(),
+  handoffs: z.object({ person: z.int(), complaint: z.int(), refund: z.int() }),
+  ai_cost_nano_usd: z.int(),
+});
+
+export const Chats = z.object({
+  timezone: z.string(),
+  chats: z.array(
+    z.object({
+      id: z.uuid(),
+      table: z.string(),
+      started_at: z.string(),
+      turns: z.int(),
+      failed: z.int(),
+      handed_over: z.boolean(),
+      cost_nano_usd: z.int(),
+      first_message: z.string(),
+    }),
+  ),
+});
+const Loose = z.record(z.string(), z.unknown());
+export const ChatDetail = z.object({
+  id: z.uuid(),
+  table: z.string(),
+  started_at: z.string(),
+  timezone: z.string(),
+  turns: z.array(
+    z.object({
+      number: z.int(),
+      message: z.string(),
+      state: z.string(),
+      skill: z.string().nullable(),
+      error: z.string().nullable(),
+      seconds: z.number().nullable(),
+      input_tokens: z.int(),
+      output_tokens: z.int(),
+      cost_nano_usd: z.int(),
+      steps: z.array(Loose),
+      shown: z.array(Loose),
+    }),
+  ),
+  approvals: z.array(
+    z.object({
+      action: z.enum(["cancel_accepted_order", "give_item"]),
+      status: z.string(),
+      outcome: z.string().nullable(),
+      reason: z.string(),
+      source: z.string(),
+      created_at: z.string(),
+      decided_at: z.string().nullable(),
+      about: Loose,
+    }),
+  ),
+  tickets: z.array(
+    z.object({
+      kind: z.enum(["person", "complaint", "refund"]),
+      message: z.string(),
+      created_at: z.string(),
+      closed_at: z.string().nullable(),
+    }),
+  ),
+});
+
+export type GuestMe = z.infer<typeof GuestMe>;
+export type Segment = z.infer<typeof Segment>;
+export type Customer = z.infer<typeof Customer>;
+export type Draft = z.infer<typeof Draft>;
+export type Report = z.infer<typeof Report>;
+export type ChatDetail = z.infer<typeof ChatDetail>;

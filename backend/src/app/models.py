@@ -13,7 +13,6 @@ from typing import Any
 
 from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
-    ARRAY,
     BigInteger,
     Boolean,
     CheckConstraint,
@@ -30,7 +29,7 @@ from sqlalchemy import (
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import JSONB, ExcludeConstraint
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, ExcludeConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -100,6 +99,8 @@ class Tenant(IdMixin, CreatedMixin, Base):
     )
     booking_max_party: Mapped[int] = mapped_column(server_default="8")
     booking_stay_min: Mapped[int] = mapped_column(server_default="90")
+    # Spent within 180 days to count as a "high value" guest.
+    high_value_paise: Mapped[int] = mapped_column(server_default="500000")
 
 
 class TenantDirectory(Base):
@@ -266,10 +267,15 @@ class DinerSession(TenantMixin, CreatedMixin, Base):
     __table_args__ = (
         UniqueConstraint("tenant_id", "id"),
         tenant_fk("table_session_id", "table_sessions"),
+        # A deleted guest leaves the orders behind, without a name on them.
+        tenant_fk("customer_id", "customers", ondelete="SET NULL (customer_id)"),
         Index(None, "tenant_id", "table_session_id"),
+        Index(None, "tenant_id", "customer_id"),
     )
 
     table_session_id: Mapped[uuid.UUID]
+    # Only if the guest asked to be remembered on this phone.
+    customer_id: Mapped[uuid.UUID | None]
     token_hash: Mapped[bytes] = mapped_column(unique=True)
     code_version: Mapped[int]
     expires_at: Mapped[datetime]
@@ -774,3 +780,78 @@ class Booking(TenantMixin, CreatedMixin, Base):
     lang: Mapped[str] = mapped_column(server_default="en")
     decided_at: Mapped[datetime | None]
     decided_by: Mapped[uuid.UUID | None]
+
+
+class Customer(TenantMixin, CreatedMixin, Base):
+    """A phone whose owner asked to be remembered. Without that consent there is no row.
+
+    Nobody has checked that a number belongs to the guest, so it never joins two phones and
+    never shows one guest another's visits.
+    """
+
+    __tablename__ = "customers"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "id"),
+        UniqueConstraint("token_hash"),
+        Index(None, "tenant_id", "phone_hash"),
+        Index(None, "tenant_id", "last_visit_at"),
+        # A number is only held to send offers, so without that consent there is none.
+        CheckConstraint("messages OR phone_sealed IS NULL", name="number_needs_consent"),
+        CheckConstraint("diet IS NULL OR diet = 'veg'", name="diet_known"),
+    )
+
+    token_hash: Mapped[bytes]
+    name_sealed: Mapped[bytes | None]
+    phone_sealed: Mapped[bytes | None]
+    # Stays after the guest has said no to messages, so that the no counts for the number.
+    phone_hash: Mapped[bytes | None]
+    messages: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    diet: Mapped[str | None]
+    lang: Mapped[str] = mapped_column(server_default="en")
+    # The owner's own words about the guest.
+    notes_sealed: Mapped[bytes | None]
+    last_seen_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    # Worked out by the worker, see `segments.py`.
+    visits: Mapped[int] = mapped_column(server_default="0")
+    spent_paise: Mapped[int] = mapped_column(BigInteger, server_default="0")
+    last_visit_at: Mapped[datetime | None]
+    segments: Mapped[list[str]] = mapped_column(server_default=text("'{}'"))
+
+
+class Consent(TenantMixin, Base):
+    """Every yes and every no, in order. Rows are added, never changed."""
+
+    __tablename__ = "consents"
+    __table_args__ = (
+        tenant_fk("customer_id", "customers"),
+        Index(None, "tenant_id", "customer_id"),
+        CheckConstraint("purpose IN ('remember','messages')", name="purpose_known"),
+    )
+
+    customer_id: Mapped[uuid.UUID]
+    at: Mapped[datetime] = mapped_column(server_default=func.now())
+    purpose: Mapped[str]
+    granted: Mapped[bool]
+    # Which wording the guest saw, and in which language.
+    wording: Mapped[int]
+    lang: Mapped[str]
+
+
+class MessageDraft(TenantMixin, CreatedMixin, Base):
+    """A text for the owner to copy. Nothing in this app sends it."""
+
+    __tablename__ = "message_drafts"
+    __table_args__ = (
+        tenant_fk("offer_id", "offers", ondelete="SET NULL (offer_id)"),
+        Index(None, "tenant_id", "created_at"),
+        Index(None, "tenant_id", "offer_id"),
+        CheckConstraint("segment IN ('new','regular','lapsed','high_value')", name="segment_known"),
+        CheckConstraint("source IN ('template','assistant')", name="source_known"),
+    )
+
+    segment: Mapped[str]
+    offer_id: Mapped[uuid.UUID | None]
+    body_en: Mapped[str]
+    body_hi: Mapped[str]
+    source: Mapped[str]
+    updated_at: Mapped[datetime] = mapped_column(server_default=func.now())

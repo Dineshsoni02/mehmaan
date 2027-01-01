@@ -6,21 +6,56 @@ from __future__ import annotations
 import asyncio
 import base64
 import os
+import re
 import socket
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from contextlib import asynccontextmanager
+from typing import Any
 
 import httpx
 import pytest
 import uvicorn
-from sqlalchemy import Engine, create_engine
+from sqlalchemy import Engine, create_engine, event
 
 from app.ai.model import Brain
 from app.config import Settings, sqlalchemy_url
 from app.main import create_app
+from app.models import Base
 from databases import TEST_DB, alembic, drop, drop_and_create
 from fake_brain import ScriptedBrain
 from restaurant import ORIGIN, Restaurant
+
+
+@pytest.fixture(scope="session", autouse=True)
+def every_statement_names_its_restaurant() -> Iterator[None]:
+    """Row-level security is the second barrier, and it would hide a query that forgot the
+    first. So every statement of the app is looked at, in every test. Allowed without the
+    restaurant: one row by its primary key, which is how SQLAlchemy reads and saves a row it
+    already has; that no such key comes from outside is what X-TEN-01 tests. A test that
+    leaves the filter out on purpose says so in the statement."""
+    tables = {t.name for t in Base.metadata.sorted_tables if "tenant_id" in t.c}
+    names = "|".join(sorted(tables - {"tenant_directory"}))
+    touches = re.compile(rf"\b(?:FROM|JOIN|UPDATE) (?:{names})\b")
+    names_it = re.compile(r"\btenant_id = %\(")
+    by_key = re.compile(r"WHERE (\w+)\.id = %\((?:pk_1|id|\1_id)\)s::UUID(?: FOR UPDATE)?$")
+    bad: set[str] = set()
+
+    def look(conn: Any, cursor: Any, statement: str, *_: Any) -> None:
+        by_the_app = (conn.engine.url.username or "").endswith("_app")
+        if (
+            by_the_app
+            and "on purpose" not in statement
+            and touches.search(statement)
+            and not names_it.search(statement)
+            and not by_key.search(statement)
+        ):
+            bad.add(statement)  # also for work in the background, where nobody sees the error
+            raise AssertionError(f"names no restaurant: {statement}")
+
+    event.listen(Engine, "before_cursor_execute", look)
+    yield
+    event.remove(Engine, "before_cursor_execute", look)
+    assert not bad, "\n\n".join(sorted(bad))
 
 
 @pytest.fixture(scope="session")

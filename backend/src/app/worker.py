@@ -20,21 +20,25 @@ from app.ai.memory import forget
 from app.approvals import expire_old
 from app.config import Settings, get_settings
 from app.db import Database
+from app.erasure import Who, erase
 from app.logs import configure_logging, tenant_id_var
 from app.models import (
     Approval,
     Booking,
     Conversation,
+    Customer,
     DinerSession,
     IdempotencyKey,
     Order,
     StreamEvent,
     TableSession,
+    Tenant,
     TenantDirectory,
     WorkerHeartbeat,
 )
 from app.order_states import ACTIVE
 from app.orders import time_out_waiting
+from app.segments import sort_guests
 
 log = logging.getLogger("app.worker")
 STALE_AFTER = timedelta(seconds=15)
@@ -109,6 +113,20 @@ async def tidy(db: Database, tenant_id: uuid.UUID, settings: Settings) -> None:
                 Booking.ends_at < now - timedelta(days=settings.retain_bookings_days),
             )
         )
+        # Guests who have not been here for a long time.
+        gone = await s.scalars(
+            select(Customer.id)
+            .where(
+                Customer.tenant_id == tenant_id,
+                Customer.last_seen_at < now - timedelta(days=settings.retain_customers_days),
+            )
+            .limit(100)
+        )
+        if ids := list(gone):
+            await erase(s, tenant_id, Who(customers=ids))
+        limit = await s.scalar(select(Tenant.high_value_paise).where(Tenant.id == tenant_id))
+        if limit is not None:
+            await sort_guests(s, tenant_id, limit, now)
         if settings.retain_records_days:
             before = now - timedelta(days=settings.retain_records_days)
             await s.execute(select(func.purge_records(before)))

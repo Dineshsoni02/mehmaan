@@ -50,5 +50,19 @@
 | 46 | Walk-in guests and bookings do not know of each other | Nobody can know how long a walk-in stays | Staff have to keep the table free |
 | 47 | Opening hours belong to a day of service that may end after midnight | 00:30 on Saturday is Friday's evening | One pair of hours for all days; no holidays yet |
 | 48 | Names and numbers of bookings are encrypted by the app. Staff see the name and four digits; showing the number is written to the audit log | A copy of the database does not reveal them | If `DATA_KEY` is lost, they are lost |
-| 49 | No message is sent when a booking is confirmed. The guest keeps a private link | Sending needs a paid provider and is out of scope | A guest who loses the link has to call |
+| 49 | No message is sent when a booking is confirmed. The guest keeps a private link | Sending needs a paid provider and is out of scope | A guest who loses the link has to call. So bookings are off for new restaurants and the demo, and the switch says why |
 | 50 | The assistant opens the booking form with day, time and people filled in, and never asks for a name or number | Personal data stays out of the model and of the chat | One more page |
+| 51 | A guest is a phone that said yes, known by a cookie. A number never joins two phones | Nobody checks that a number belongs to the guest, so it must not open anybody's history | The same person on a new phone starts again |
+| 52 | Two separate questions, neither ticked beforehand: to be remembered, and to get offers. A number is asked for only after the second | A yes to one is not a yes to the other | Fewer numbers |
+| 53 | A "no" counts for the number, on whichever phone it was said | Otherwise an older yes on another phone would bring messages back | The fingerprint of the number stays after the no |
+| 54 | Groups: new (1 visit, in the last 30 days), regular (3 or more in 90), lapsed (none for 60), high value (a sum in 180 days that the owner sets). One guest can be in several | The plan names the groups but no limits | The limits are a guess until an owner has used them |
+| 55 | Message texts come from a template. The assistant can write one instead, and code refuses prices, numbers and links in it and fills in the offer | A template always works; a model may promise something | Plain texts |
+| 56 | Recipients are worked out at the moment of the download, which is written to the audit log | A guest who said no an hour ago is not in the file | The file itself is out of our hands afterwards |
+| 57 | Deleting removes the chat, the assistant's memory, steps, requests, stored answers, consents, name, number and bookings. The order stays, without a person | The order is the restaurant's bill | An order that only one person would place could still be recognised by who knows them |
+| 58 | Each deletion is one line in the logs, with random IDs only. After a restore these lines are played again | A backup brings back whoever was deleted after it | Logs must be kept at least as long as backups |
+| 59 | The owner can read chats with their steps. Opening one is written to the audit log | Without it nobody finds out why an answer was wrong | Guests should know: it is in `PRIVACY.md` |
+| 60 | Reports are counted when asked for, not stored | No second truth that can go stale | 90 days of a large restaurant will take longer one day |
+| 61 | The tests watch every SQL statement of the app, and fail if one on a restaurant's table does not name the restaurant | Row-level security hid forgotten filters from every other test | Tests that do so on purpose have to say it |
+| 62 | Backup and restore use `pg_dump` inside the database container, as superuser | Same version as the server; row-level security hides rows from everybody else | A hosted database needs its own way, see `DEPLOY.md` |
+| 63 | Restoring only works into a new database | A slip cannot overwrite the running one | The address has to be changed afterwards |
+| 64 | Pictures of all screens are taken in every test run | The script was broken and nobody saw it, because CI left it out | About as long as a third of the browser tests |

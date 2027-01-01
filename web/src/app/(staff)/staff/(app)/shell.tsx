@@ -9,8 +9,23 @@ import { Blank, Button, IconButton, LanguageButton, ThemeButton } from "@/compon
 import { api, ApiError } from "@/lib/api";
 import { useLang } from "@/lib/i18n";
 import { Me } from "@/lib/schemas";
-import { errorText } from "@/lib/strings";
+import { errorText, type Strings } from "@/lib/strings";
 import { LiveBoardProvider, useBoard } from "./live-board";
+
+/** Everything that is not needed while the kitchen is busy. */
+export const morePages = (t: Strings, owner: boolean): { href: string; label: string; icon: IconName }[] => [
+  ...(owner
+    ? ([
+        { href: "/staff/customers", label: t.customers, icon: "people" },
+        { href: "/staff/messages", label: t.messages, icon: "send" },
+        { href: "/staff/reports", label: t.reports, icon: "chart" },
+        { href: "/staff/chats", label: t.chats, icon: "chat" },
+      ] as const)
+    : []),
+  { href: "/staff/offers", label: t.offers, icon: "tag" },
+  { href: "/staff/codes", label: t.printCodes, icon: "print" },
+  { href: "/staff/settings", label: t.settings, icon: "cog" },
+];
 
 const StaffContext = createContext<Me | null>(null);
 
@@ -101,8 +116,10 @@ function Frame({ me, children }: { me: Me; children: React.ReactNode }) {
     { href: "/staff/bookings", label: t.bookings, icon: "calendar", count: booked, counted: t.bookingsToAnswer },
     { href: "/staff/menu", label: t.menu, icon: "book" },
     { href: "/staff/tables", label: t.tables, icon: "table" },
-    { href: "/staff/settings", label: t.settings, icon: "cog" },
+    { href: "/staff/more", label: t.moreMenu, icon: "more" },
   ];
+
+  const inMore = !pages.some((p) => path.startsWith(p.href));
 
   async function signOut() {
     try {
@@ -115,8 +132,7 @@ function Frame({ me, children }: { me: Me; children: React.ReactNode }) {
 
   const commands: Command[] = [
     ...pages.map((p) => ({ label: p.label, icon: p.icon, run: () => router.push(p.href) })),
-    { label: t.offers, icon: "tag", run: () => router.push("/staff/offers") },
-    { label: t.printCodes, icon: "print", run: () => router.push("/staff/codes") },
+    ...morePages(t, me.role === "owner").map((p) => ({ label: p.label, icon: p.icon, run: () => router.push(p.href) })),
     { label: t.signOut, icon: "out", run: signOut },
   ];
 
@@ -128,7 +144,7 @@ function Frame({ me, children }: { me: Me; children: React.ReactNode }) {
           className="fixed inset-x-0 bottom-0 z-30 flex border-t border-line bg-surface pb-[env(safe-area-inset-bottom)] md:sticky md:top-0 md:h-dvh md:w-24 md:shrink-0 md:flex-col md:border-t-0 md:border-r md:py-3"
         >
           {pages.map((p) => {
-            const on = path.startsWith(p.href);
+            const on = path.startsWith(p.href) || (p.href === "/staff/more" && inMore);
             return (
               <Link
                 key={p.href}

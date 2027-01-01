@@ -8,7 +8,7 @@ import re
 import subprocess
 import sys
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from datetime import datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -16,13 +16,18 @@ from zoneinfo import ZoneInfo
 import psycopg
 import pytest
 from pydantic import SecretStr
-from sqlalchemy import func, select, text
+from sqlalchemy import create_engine, func, select, text
 
-from app.config import Settings
+from app.ai.memory import Memory
+from app.config import Settings, sqlalchemy_url
 from app.db import Database, UnsafeDatabaseRoleError
 from app.main import create_app
 from app.models import Base, MenuItem
+from app.rls import APP_ROLE
+from chatting import say
 from conftest import serve
+from databases import TEST_DB, alembic, drop, drop_and_create
+from fake_brain import ScriptedBrain, route
 from restaurant import Browser, Restaurant, make_offer, move, order
 
 MakeRestaurant = Callable[[], Awaitable[Restaurant]]
@@ -35,6 +40,7 @@ NO_SESSION_NEEDED = {
     ("POST", "/api/public/{slug}/bookings"),
     ("GET", "/api/bookings/{booking_token}"),
     ("POST", "/api/bookings/{booking_token}/cancel"),
+    ("DELETE", "/api/bookings/{booking_token}"),
 }
 
 
@@ -64,6 +70,9 @@ def sample_ids(r: Restaurant) -> dict[str, uuid.UUID]:
         "ticket_id": first("tickets"),
         "approval_id": first("approvals"),
         "booking_id": first("bookings"),
+        "customer_id": first("customers"),
+        "draft_id": first("message_drafts"),
+        "chat_id": first("conversations"),
     }
 
 
@@ -83,6 +92,8 @@ def valid_body(path: str, r: Restaurant) -> dict[str, Any] | None:
         "/api/staff/tables/{table_id}": {"label": "X", "seats": 2},
         "/api/staff/orders/{order_id}/move": {"to": "accepted"},
         "/api/staff/bookings/{booking_id}/decide": {"status": "confirmed"},
+        "/api/staff/customers/{customer_id}/notes": {"notes": "X"},
+        "/api/staff/drafts/{draft_id}": {"body_en": "X", "body_hi": "X"},
         "/api/staff/approvals/{approval_id}/decide": {
             "approve": True,
             "args_hash": "0" * 64,  # of its own restaurant, this would be a 409
@@ -98,10 +109,43 @@ def valid_body(path: str, r: Restaurant) -> dict[str, Any] | None:
     return bodies.get(path)
 
 
+@pytest.fixture(params=["both_barriers", "code_alone"])
+async def two(
+    request: pytest.FixtureRequest, make_restaurant: MakeRestaurant, settings: Settings
+) -> AsyncIterator[tuple[Restaurant, Restaurant]]:
+    """Two restaurants. `code_alone`: in a database whose row-level security lets everything
+    through, so a tenant filter that is missing in the code cannot hide behind it."""
+    if request.param == "both_barriers":
+        yield await make_restaurant(), await make_restaurant()
+        return
+    name = f"{TEST_DB}_open"
+    env = await asyncio.to_thread(drop_and_create, name)
+    done = await asyncio.to_thread(alembic, env, "upgrade", "head")
+    assert done.returncode == 0, done.stderr
+    engine = create_engine(sqlalchemy_url(env["OWNER_DATABASE_URL"]))
+    with engine.begin() as conn:
+        for schema, table in conn.execute(
+            text("SELECT DISTINCT schemaname, tablename FROM pg_policies")
+        ).all():
+            # Policies add up: one that says yes is enough. Only for the app, not for the
+            # queries of the test itself.
+            conn.execute(text(f"CREATE POLICY open ON {schema}.{table} TO {APP_ROLE} USING (true)"))
+    url = type(settings.database_url)(env["DATABASE_URL"])
+    own = settings.model_copy(update={"database_url": url})
+    async with serve(own) as base:
+        made = [await asyncio.to_thread(Restaurant.create, engine, base, own) for _ in range(2)]
+        yield made[0], made[1]
+        for r in made:
+            for client in r.clients:
+                await client.aclose()
+    engine.dispose()
+    await asyncio.to_thread(drop, name)
+
+
 async def test_X_TEN_01_every_endpoint_refuses_another_tenants_ids(
-    make_restaurant: MakeRestaurant, settings: Settings
+    two: tuple[Restaurant, Restaurant], settings: Settings
 ) -> None:
-    a, b = await make_restaurant(), await make_restaurant()
+    a, b = two
     guest = await b.diner()
     placed = await order(guest, b, {"Dal makhani": 1})
     await move(await b.staff(), placed["id"], "accepted")
@@ -109,6 +153,7 @@ async def test_X_TEN_01_every_endpoint_refuses_another_tenants_ids(
     await book(b)
     make_offer(b, percent_bp=1000)
     assert (await guest.post("/api/diner/chat/person")).status_code == 200
+    await leave_a_trace(b, guest)
     ids = sample_ids(b)
     before = snapshot(b)
     checked = 0
@@ -133,16 +178,20 @@ async def test_X_TEN_01_every_endpoint_refuses_another_tenants_ids(
 
 
 async def test_X_TEN_01_lists_and_bodies_never_contain_another_tenant(
-    make_restaurant: MakeRestaurant, settings: Settings
+    two: tuple[Restaurant, Restaurant], settings: Settings
 ) -> None:
-    a, b = await make_restaurant(), await make_restaurant()
+    a, b = two
     guest = await b.diner()
     theirs = await order(guest, b, {"Dal makhani": 1})
     offer = make_offer(b, percent_bp=1000)
     await guest.post("/api/diner/chat/person")
+    await leave_a_trace(b, guest)
     foreign = {str(i) for i in (*b.items.values(), *b.tables.values(), b.tenant_id)}
     foreign |= {b.slug, theirs["id"], offer}
-    foreign |= {str(row[0]) for row in b.sql("SELECT id FROM tickets")}
+    for table in ("tickets", "customers", "message_drafts", "conversations"):
+        rows = b.sql(f"SELECT id FROM {table}")
+        assert rows, table
+        foreign |= {str(row[0]) for row in rows}
     owner, diner = await a.staff("owner"), await a.diner()
     for method, path in api_routes(settings):
         if method != "GET" or "{" in path or path.endswith("/stream"):
@@ -166,6 +215,10 @@ async def test_X_TEN_01_lists_and_bodies_never_contain_another_tenant(
     assert (await diner.put("/api/diner/cart/lines", json=line)).status_code == 404
     response = await diner.put("/api/diner/cart/offer", json={"offer_id": offer})
     assert response.status_code == 404
+    draft = {"segment": "new", "offer_id": offer}
+    assert (await owner.post("/api/staff/drafts", json=draft)).status_code == 404
+    gone = await owner.post("/api/staff/erase-number", json={"phone": "9999900001"})
+    assert gone.json() == {"guests": 0, "bookings": 0}
     cart = b.sql("SELECT id, version FROM carts")[0]
     stolen = {"cart_id": str(cart[0]), "version": cart[1], "expected_total_paise": 25200}
     assert (await diner.post("/api/diner/orders", json=stolen)).status_code == 404
@@ -183,7 +236,25 @@ def snapshot(r: Restaurant) -> list[Any]:
         r.sql("SELECT id, closed_at FROM tickets ORDER BY id"),
         r.sql("SELECT id, status FROM approvals ORDER BY id"),
         r.sql("SELECT id, status FROM bookings ORDER BY id"),
+        r.sql("SELECT id, notes_sealed, messages FROM customers ORDER BY id"),
+        r.sql("SELECT id, body_en FROM message_drafts ORDER BY id"),
+        r.sql("SELECT id FROM conversations ORDER BY id"),
     ]
+
+
+async def leave_a_trace(r: Restaurant, guest: Browser) -> None:
+    """A remembered guest, a draft and a chat."""
+    me = {"remember": True, "messages": True, "phone": "9999900001"}
+    assert (await guest.put("/api/diner/me", json=me)).status_code == 200
+    draft = await (await r.staff("owner")).post("/api/staff/drafts", json={"segment": "new"})
+    assert draft.status_code == 201
+    r.sql(
+        "WITH c AS (INSERT INTO conversations (tenant_id, diner_session_id, table_session_id)"
+        " SELECT tenant_id, id, table_session_id FROM diner_sessions LIMIT 1 RETURNING id)"
+        " INSERT INTO chat_turns (tenant_id, conversation_id, number, message, lang, state)"
+        " SELECT :t, id, 1, 'Hello', 'en', 'done' FROM c",
+        t=r.tenant_id,
+    )
 
 
 async def book(r: Restaurant) -> None:
@@ -204,7 +275,7 @@ async def test_X_TEN_02_a_query_without_the_tenant_filter_sees_only_its_own_tena
 ) -> None:
     a, b = await make_restaurant(), await make_restaurant()
     db = Database(settings)
-    no_filter = select(func.count()).select_from(MenuItem)
+    no_filter = select(func.count()).prefix_with("/* on purpose */").select_from(MenuItem)
     try:
         async with db.tenant_tx(a.tenant_id) as s:
             assert await s.scalar(no_filter) == len(a.items)
@@ -246,9 +317,17 @@ async def test_X_TEN_02_writing_into_another_tenant_is_refused_by_the_database(
             )
 
 
-@pytest.mark.parametrize("role", ["owner", "superuser", "bypassrls", "member_of_owner"])
+@pytest.mark.parametrize(
+    ("role", "reason"),
+    [
+        ("owner", "it owns"),
+        ("superuser", "it is a superuser"),
+        ("bypassrls", "it has BYPASSRLS"),
+        ("member_of_owner", "it owns"),
+    ],
+)
 async def test_X_TEN_03_refuses_to_start_with_an_unsafe_role(
-    role: str, db_env: dict[str, str], settings: Settings
+    role: str, reason: str, db_env: dict[str, str], settings: Settings
 ) -> None:
     admin = db_env["ADMIN_DATABASE_URL"]
     database = db_env["DATABASE_URL"].rsplit("/", 1)[1]
@@ -257,7 +336,7 @@ async def test_X_TEN_03_refuses_to_start_with_an_unsafe_role(
     elif role == "superuser":
         url = admin.rsplit("/", 1)[0] + "/" + database
     else:
-        name = f"mehmaan_test_{role}"
+        name = f"{TEST_DB}_{role}"
         with psycopg.connect(admin, autocommit=True) as conn:
             conn.execute(f"DROP ROLE IF EXISTS {name}")
             conn.execute(f"CREATE ROLE {name} LOGIN PASSWORD 'x'")
@@ -269,13 +348,58 @@ async def test_X_TEN_03_refuses_to_start_with_an_unsafe_role(
         url = f"postgresql://{name}:x@{host}/{database}"
     try:
         db = Database(settings.model_copy(update={"database_url": SecretStr(url)}))
-        with pytest.raises(UnsafeDatabaseRoleError):
+        with pytest.raises(UnsafeDatabaseRoleError, match=reason):
             await db.assert_safe_role()
         await db.close()
     finally:
         if role in ("bypassrls", "member_of_owner"):
             with psycopg.connect(admin, autocommit=True) as conn:
                 conn.execute(f"DROP ROLE {name}")
+
+
+async def test_X_TEN_03_refuses_to_start_with_an_unprotected_table(
+    db_env: dict[str, str], settings: Settings
+) -> None:
+    db = Database(settings)
+    await db.assert_safe_role()
+    with psycopg.connect(db_env["OWNER_DATABASE_URL"], autocommit=True) as owner:
+        for off, on in (
+            ("NO FORCE ROW LEVEL SECURITY", "FORCE ROW LEVEL SECURITY"),
+            ("DISABLE ROW LEVEL SECURITY", "ENABLE ROW LEVEL SECURITY"),
+        ):
+            owner.execute(f"ALTER TABLE offers {off}")
+            try:
+                with pytest.raises(UnsafeDatabaseRoleError, match="offers"):
+                    await db.assert_safe_role()
+            finally:
+                owner.execute(f"ALTER TABLE offers {on}")
+    await db.assert_safe_role()
+    await db.close()
+
+
+async def test_X_TEN_02_what_the_assistant_remembers_belongs_to_one_restaurant(
+    make_restaurant: MakeRestaurant, brain: ScriptedBrain, settings: Settings
+) -> None:
+    a, b = await make_restaurant(), await make_restaurant()
+    brain.will(route("menu"), "We have paneer.")
+    await say(await a.diner(), "Hello")
+    [(thread,)] = a.sql("SELECT thread_id FROM conversations")
+    config: Any = {"configurable": {"thread_id": str(thread)}}
+    memory = Memory(settings.model_copy(update={"db_pool_size": 1}))
+    await memory.open()
+    try:
+        async with memory.of(a.tenant_id) as saver:
+            assert await saver.aget_tuple(config)
+        async with memory.of(b.tenant_id) as saver:
+            assert await saver.aget_tuple(config) is None
+        # The one connection of this pool comes back without a restaurant on it.
+        async with memory.of(a.tenant_id):
+            pass
+        async with memory._pool.connection() as conn:
+            row = await (await conn.execute("SELECT count(*) AS n FROM checkpoints")).fetchone()
+            assert row == {"n": 0}
+    finally:
+        await memory.close()
 
 
 def test_X_TEN_03_the_server_itself_does_not_start(
@@ -304,7 +428,7 @@ async def test_X_TEN_04_a_reused_connection_never_keeps_the_last_tenant(
 ) -> None:
     a, b = await make_restaurant(), await make_restaurant()
     one = Database(settings.model_copy(update={"db_pool_size": 1, "db_max_overflow": 0}))
-    count = select(func.count()).select_from(MenuItem)
+    count = select(func.count()).prefix_with("/* on purpose */").select_from(MenuItem)
     pid = text("SELECT pg_backend_pid()")
     try:
         async with one.tenant_tx(a.tenant_id) as s:
@@ -320,7 +444,7 @@ async def test_X_TEN_04_a_reused_connection_never_keeps_the_last_tenant(
         async with one.no_tenant_tx() as s:
             assert await s.scalar(count) == 0
         async with one.tenant_tx(b.tenant_id) as s:
-            ids = set((await s.scalars(select(MenuItem.id))).all())
+            ids = set((await s.scalars(select(MenuItem.id).prefix_with("/* on purpose */"))).all())
             assert ids == set(b.items.values())
     finally:
         await one.close()

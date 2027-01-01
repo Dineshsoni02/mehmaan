@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
 import getpass
 import os
 import sys
@@ -22,7 +23,6 @@ from app.seed import (
     seed_menu,
     seed_offers,
     seed_policies,
-    seed_services,
     seed_tables,
     set_tenant,
 )
@@ -63,7 +63,6 @@ def cmd_seed(args: argparse.Namespace) -> None:
         seed_tables(conn, tenant_id)
         seed_policies(conn, tenant_id)
         seed_offers(conn, tenant_id)
-        seed_services(conn, tenant_id)
         for username, name, role, variable in (
             ("owner", "Asha", "owner", "SEED_OWNER_PASSWORD"),
             ("staff", "Ravi", "staff", "SEED_STAFF_PASSWORD"),
@@ -115,6 +114,23 @@ def cmd_links(args: argparse.Namespace) -> None:
         print(f"Table {row.label:<4} {_env('WEB_ORIGIN')}/t/{token}")
 
 
+def cmd_erase_again(args: argparse.Namespace) -> None:
+    """After restoring a backup: delete again whoever was deleted since it was made."""
+    from app.restore import erase_again
+
+    done = asyncio.run(erase_again(args.log))
+    print(f"repeated {done} deletions")
+
+
+def cmd_check_key(_: argparse.Namespace) -> None:
+    from app.restore import check_key
+
+    good, bad = asyncio.run(check_key())
+    print(f"names and numbers that DATA_KEY can read: {good}, cannot read: {bad}")
+    if bad:
+        raise SystemExit("This is not the key that the data was written with.")
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="app.cli")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -131,6 +147,12 @@ def main(argv: list[str] | None = None) -> None:
     staff.add_argument("--name", required=True)
     staff.add_argument("--role", choices=("owner", "staff"), default="staff")
     staff.set_defaults(run=cmd_create_staff)
+    again = sub.add_parser("erase-again", help="after a restore: repeat deletions from the logs")
+    again.add_argument("log", type=argparse.FileType("r"), help="API and worker logs, or -")
+    again.set_defaults(run=cmd_erase_again)
+    sub.add_parser("check-key", help="can DATA_KEY read what is stored?").set_defaults(
+        run=cmd_check_key
+    )
     args = parser.parse_args(argv)
     args.run(args)
 

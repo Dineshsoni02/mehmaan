@@ -22,6 +22,8 @@ export function BookingStatus({ token, initial }: { token: string; initial: OwnB
   const toast = useToast();
   const [booking, setBooking] = useState(initial);
   const [sure, setSure] = useState(false);
+  const [erasing, setErasing] = useState(false);
+  const [erased, setErased] = useState(false);
   const [busy, setBusy] = useState(false);
   const path = `/api/bookings/${encodeURIComponent(token)}`;
   const waiting = booking?.status === "requested";
@@ -35,12 +37,30 @@ export function BookingStatus({ token, initial }: { token: string; initial: OwnB
     return () => clearInterval(timer);
   }, [waiting, path]);
 
+  if (erased) {
+    return (
+      <main className="grid min-h-dvh place-items-center">
+        <Blank icon="check" text={t.bookingErased} />
+      </main>
+    );
+  }
   if (!booking) {
     return (
       <main className="grid min-h-dvh place-items-center">
         <Blank icon="calendar" text={t.bookingNotFound} action={<Button onClick={() => location.reload()}>{t.retry}</Button>} />
       </main>
     );
+  }
+
+  async function erase() {
+    setBusy(true);
+    try {
+      await api(path, { method: "DELETE" });
+      setErased(true);
+    } catch (e) {
+      toast(errorText(t, e), "alert");
+    }
+    setBusy(false);
   }
 
   async function cancel() {
@@ -100,6 +120,23 @@ export function BookingStatus({ token, initial }: { token: string; initial: OwnB
           </div>
         </div>
       )}
+      <div className="border-t border-line pt-4">
+        {erasing ? (
+          <div role="group" aria-label={t.eraseBooking}>
+            <p className="pb-2 font-semibold">{t.eraseBookingSure}</p>
+            <div className="grid grid-cols-2 gap-2">
+              <Button look="danger" busy={busy} onClick={erase}>
+                {t.forgetYes}
+              </Button>
+              <Button onClick={() => setErasing(false)}>{t.forgetNo}</Button>
+            </div>
+          </div>
+        ) : (
+          <Button look="plain" className="-ml-4" onClick={() => setErasing(true)}>
+            <Icon name="trash" size={18} /> {t.eraseBooking}
+          </Button>
+        )}
+      </div>
     </main>
   );
 }

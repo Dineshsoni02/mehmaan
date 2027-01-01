@@ -9,18 +9,19 @@ import { DishDetails, OptionPicker } from "@/components/dish-sheet";
 import { Icon } from "@/components/icons";
 import { MenuBrowser } from "@/components/menu-browser";
 import { Stepper } from "@/components/stepper";
-import { Blank, Button, LanguageButton, Sheet, ThemeButton, useToast } from "@/components/ui";
+import { Blank, Button, IconButton, LanguageButton, Sheet, ThemeButton, useToast } from "@/components/ui";
 import { api } from "@/lib/api";
 import { ChatFeed } from "@/lib/chat-feed";
 import { CartStore, countOf, quantityOf } from "@/lib/cart-store";
 import { useLang } from "@/lib/i18n";
 import { LiveFeed } from "@/lib/live";
 import { rupees } from "@/lib/money";
-import { Assistant, Cart, DinerOffer, DinerOrders, Menu, Visit, type DinerOrder, type Item } from "@/lib/schemas";
+import { Assistant, Cart, DinerOffer, DinerOrders, GuestMe, Menu, Visit, type DinerOrder, type Item } from "@/lib/schemas";
 import { errorText } from "@/lib/strings";
 import { useFeed } from "@/lib/use-live";
 import { CartPanel } from "./cart-panel";
 import { ChatPanel } from "./chat-panel";
+import { DetailsPanel } from "./details-panel";
 import { isProblem, OrdersPanel, statusText } from "./orders-panel";
 
 type Data = {
@@ -30,6 +31,7 @@ type Data = {
   orders: DinerOrders;
   offers: DinerOffer[];
   assistant: Assistant["assistant"];
+  me: GuestMe;
 };
 export type LiveOrders = DinerOrders & { skew: number };
 
@@ -49,15 +51,16 @@ export function DinerApp({ initial }: { initial: Data | null }) {
   const load = useCallback(async () => {
     setError(null);
     try {
-      const [visit, menu, cart, orders, offers, assistant] = await Promise.all([
+      const [visit, menu, cart, orders, offers, assistant, me] = await Promise.all([
         api("/api/diner/session", { schema: Visit }),
         getMenu(),
         api("/api/diner/cart", { schema: Cart }),
         getOrders(),
         getOffers(),
         getAssistant(),
+        api("/api/diner/me", { schema: GuestMe }),
       ]);
-      setData({ visit, menu, cart, orders, offers, assistant });
+      setData({ visit, menu, cart, orders, offers, assistant, me });
     } catch (e) {
       setError(e);
     }
@@ -84,7 +87,8 @@ function Ordering({ data }: { data: Data }) {
   const toast = useToast();
   const [menu, setMenu] = useState(data.menu);
   const [dish, setDish] = useState<string | null>(null);
-  const [panel, setPanel] = useState<"cart" | "orders" | "chat" | null>(null);
+  const [panel, setPanel] = useState<"cart" | "orders" | "chat" | "me" | null>(null);
+  const [me, setMe] = useState(data.me);
   const [offers, setOffers] = useState(data.offers);
   const [assistant, setAssistant] = useState(data.assistant);
   const [seen, setSeen] = useState<ReadonlySet<string>>(new Set());
@@ -184,13 +188,14 @@ function Ordering({ data }: { data: Data }) {
             </p>
           </div>
           <div className="flex shrink-0 items-center">
+            <IconButton icon="person" label={t.yourDetails} className="text-on-band" onClick={() => setPanel("me")} />
             <LanguageButton className="text-on-band" />
             <ThemeButton cookie="mh_theme" className="text-on-band" />
           </div>
         </div>
       </header>
       <main className="pb-56">
-        <MenuBrowser menu={menu} onOpen={(i) => setDish(i.id)} action={action} />
+        <MenuBrowser menu={menu} vegFirst={data.me.diet === "veg"} onOpen={(i) => setDish(i.id)} action={action} />
       </main>
 
       <div className="pointer-events-none fixed inset-x-0 bottom-0 z-30 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
@@ -272,6 +277,9 @@ function Ordering({ data }: { data: Data }) {
             onOpenCart={() => setPanel("cart")}
           />
         )}
+      </Sheet>
+      <Sheet open={panel === "me"} onClose={() => setPanel(null)} title={t.yourDetails}>
+        {panel === "me" && <DetailsPanel initial={me} onChanged={setMe} menu={menu} action={action} onOpenDish={(i) => setDish(i.id)} />}
       </Sheet>
       <Sheet open={panel === "orders"} onClose={() => setPanel(null)} title={t.orders}>
         {live.data && <OrdersPanel data={live.data} lost={live.status === "lost"} onChanged={() => live.feed.refresh()} />}

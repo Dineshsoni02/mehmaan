@@ -288,7 +288,7 @@ async def test_M_ORD_09_two_staff_accept_at_once(rest: Restaurant, attempt: int)
 async def test_M_ORD_10_large_orders_are_flagged(rest: Restaurant) -> None:
     owner = await rest.staff("owner")
     limits = {"accept_timeout_s": 300, "flag_items": 5, "flag_value_paise": 100_000}
-    limits |= {"approval_timeout_s": 600, "goodwill_limit_paise": 0}
+    limits |= {"approval_timeout_s": 600, "goodwill_limit_paise": 0, "high_value_paise": 500000}
     assert (await (await rest.staff()).put("/api/staff/settings", json=limits)).status_code == 403
     assert (await owner.put("/api/staff/settings", json=limits)).status_code == 200
     diner = await rest.diner()

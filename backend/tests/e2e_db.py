@@ -16,6 +16,7 @@ from sqlalchemy import create_engine, text
 from app.config import Settings, sqlalchemy_url
 from app.seed import set_tenant
 from databases import alembic, drop_and_create, with_db
+from history import history
 from restaurant import PASSWORD, Restaurant, make_offer
 
 E2E_DB = "mehmaan_test_e2e"
@@ -29,8 +30,9 @@ def prepare() -> None:
 
 def restaurant(changes: dict[str, object]) -> None:
     """`changes`: columns of `tenants` to set, such as a short accept timeout. And `offer`:
-    the values of an offer that runs now."""
+    the values of an offer that runs now. And `history`: true for three made-up months."""
     offer: Any = changes.pop("offer", None)
+    past = changes.pop("history", False)
     owner = with_db(os.environ["OWNER_DATABASE_URL"], E2E_DB)
     settings = Settings()
     engine = create_engine(sqlalchemy_url(owner))
@@ -45,6 +47,8 @@ def restaurant(changes: dict[str, object]) -> None:
             )
     if offer:
         make_offer(r, **offer)
+    if past:
+        history(r, Settings(database_url=with_db(os.environ["DATABASE_URL"], E2E_DB)))
     links = {label: f"/t/{r.token(label)}" for label in r.tables}
     print(
         json.dumps(

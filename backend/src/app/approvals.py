@@ -439,7 +439,7 @@ async def finish(
                     ChatTurn.tenant_id == tenant_id, ChatTurn.conversation_id == talk.id
                 )
             )
-            about = await names(s, [row])
+            about = await names(s, tenant_id, [row])
             await add_event(
                 s,
                 tenant_id,
@@ -454,18 +454,25 @@ async def finish(
         await _announce(s, row)
 
 
-async def names(db: AsyncSession, rows: list[Approval]) -> dict[uuid.UUID, dict[str, Any]]:
+async def names(
+    db: AsyncSession, tenant_id: uuid.UUID, rows: list[Approval]
+) -> dict[uuid.UUID, dict[str, Any]]:
     """What each request is about, in words for a person."""
     rounds: dict[uuid.UUID, int] = {
         row.id: row.round
         for row in await db.execute(
-            select(Order.id, Order.round).where(Order.id.in_({r.order_id for r in rows}))
+            select(Order.id, Order.round).where(
+                Order.tenant_id == tenant_id, Order.id.in_({r.order_id for r in rows})
+            )
         )
     }
     dishes = {
         str(i.id): i
         for i in await db.scalars(
-            select(MenuItem).where(MenuItem.id.in_({r.args.get("menu_item_id") for r in rows}))
+            select(MenuItem).where(
+                MenuItem.tenant_id == tenant_id,
+                MenuItem.id.in_({r.args.get("menu_item_id") for r in rows}),
+            )
         )
     }
     out: dict[uuid.UUID, dict[str, Any]] = {}

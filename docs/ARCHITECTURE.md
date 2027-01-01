@@ -70,6 +70,12 @@ flowchart LR
 
 A public page without a session. The link to a booking is derived from the request's own key, so sending twice gives the same booking, and only a hash of it is stored. The smallest free table that fits is held. Two bookings can never overlap on a table: the database has an exclusion constraint on table and time. Times are stored in UTC and shown in the restaurant's time zone.
 
+## Remembered guests
+
+A guest who says yes gets a row in `customers` and a cookie that is worked out from its random ID. Each new visit of that phone points to the row. The worker counts visits and spending from the orders once a minute and sorts guests into groups (`app/segments.py`). `may_be_written_to` in `app/customers.py` is the only list of recipients. Nothing in the app sends a message.
+
+`app/erasure.py` is the only place that deletes a person. A new table that can hold something about a guest has to be added there, and `test_erasure.py` looks through all tables for what was left.
+
 ## Live updates
 
 Server-sent events. Each restaurant has a counter that is raised inside the transaction that makes the change, so numbers have no gaps and appear in order. An event says only what kind of thing changed and which order.

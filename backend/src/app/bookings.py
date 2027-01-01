@@ -203,7 +203,7 @@ async def request_booking(
         await db.flush()
     else:
         booking = await _hold_a_table(db, tenant.id, party_size, row)
-    _audit(db, booking, "requested", "guest", None)
+    audit(db, booking, "requested", "guest", None)
     await emit(db, tenant.id, "booking")
     return booking
 
@@ -224,7 +224,7 @@ async def _hold_a_table(
     raise AppError(409, "booking_full", "No table is free at that time.")
 
 
-def _audit(
+def audit(
     db: AsyncSession, booking: Booking, what: str, actor: str, actor_id: uuid.UUID | None
 ) -> None:
     # No name and no number: the audit log outlives the booking.
@@ -273,7 +273,7 @@ async def change(
         if booking.status == status:
             return booking
         raise AppError(409, "booking_moved_on", "This booking has changed.", now=booking.status)
-    _audit(db, done, status, actor, actor_id)
+    audit(db, done, status, actor, actor_id)
     await emit(db, booking.tenant_id, "booking")
     return done
 
