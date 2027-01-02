@@ -1,5 +1,6 @@
 "use client";
 
+import * as m from "motion/react-m";
 import { useLang } from "@/lib/i18n";
 import { Icon } from "./icons";
 
@@ -22,7 +23,9 @@ export function Stepper({
         <Icon name="minus" size={20} />
       </button>
       <output aria-live="polite" className="tnum optical min-w-5 text-center font-bold">
-        {quantity}
+        <m.span key={quantity} className="inline-block" initial={{ scale: 1.5 }} animate={{ scale: 1 }} transition={{ duration: 0.2 }}>
+          {quantity}
+        </m.span>
       </output>
       <button type="button" aria-label={t.more(name)} disabled={quantity >= max} onClick={() => onChange(quantity + 1)} className={button}>
         <Icon name="plus" size={20} />

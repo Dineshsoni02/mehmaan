@@ -1,10 +1,11 @@
 "use client";
 
+import { Welcome } from "@/components/welcome";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { z } from "zod";
 import { Stepper } from "@/components/stepper";
-import { Blank, Button, Field, inputClass, LanguageButton, Notice, ThemeButton } from "@/components/ui";
+import { Blank, Button, Field, inputClass, Notice } from "@/components/ui";
 import { api, ApiError } from "@/lib/api";
 import { addDays, timeIn } from "@/lib/dates";
 import { useLang } from "@/lib/i18n";
@@ -88,17 +89,9 @@ export function BookForm({
   }
 
   return (
+    <>
+    <Welcome restaurant={lang === "hi" ? rules.restaurant_hi : rules.restaurant_en} title={t.bookTable} />
     <main className="mx-auto flex max-w-lg flex-col gap-6 px-5 py-5">
-      <header className="flex items-start justify-between gap-3">
-        <div>
-          <p className="text-muted">{lang === "hi" ? rules.restaurant_hi : rules.restaurant_en}</p>
-          <h1 className="display text-2xl">{t.bookTable}</h1>
-        </div>
-        <div className="flex shrink-0">
-          <LanguageButton />
-          <ThemeButton cookie="mh_theme" />
-        </div>
-      </header>
       <form
         className="flex flex-col gap-6"
         onSubmit={(event) => {
@@ -186,5 +179,6 @@ export function BookForm({
         <p className="text-sm text-muted">{t.bookingPrivacy(rules.retain_days)}</p>
       </form>
     </main>
+    </>
   );
 }

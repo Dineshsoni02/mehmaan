@@ -357,8 +357,11 @@ export function ThemeButton({ cookie, className = "" }: { cookie: string; classN
         const dark =
           root.dataset.theme === "dark" ||
           (root.dataset.theme === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
-        root.dataset.theme = dark ? "light" : "dark";
-        saveCookie(cookie, root.dataset.theme);
+        const next = dark ? "light" : "dark";
+        saveCookie(cookie, next);
+        const change = () => void (root.dataset.theme = next);
+        if (document.startViewTransition) document.startViewTransition(change);
+        else change();
       }}
     />
   );

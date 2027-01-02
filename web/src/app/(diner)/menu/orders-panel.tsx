@@ -104,7 +104,7 @@ function OrderCard({ order, skew, onChanged }: { order: DinerOrder; skew: number
                 className={`relative flex flex-col items-center gap-1 text-center text-xs ${i === at ? "font-bold" : "text-muted"}`}
               >
                 <span
-                  className={`grid size-10 place-items-center rounded-full ${i === at ? "bg-haldi text-on-haldi" : i < at ? "bg-leaf text-on-leaf" : "border border-line bg-surface"}`}
+                  className={`grid size-10 place-items-center rounded-full transition-colors duration-500 ${i === at ? "bg-haldi text-on-haldi" : i < at ? "bg-leaf text-on-leaf" : "border border-line bg-surface"}`}
                 >
                   <Icon name={icon} size={20} />
                 </span>

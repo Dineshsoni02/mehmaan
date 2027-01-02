@@ -11,7 +11,7 @@ export function DishDetails({ item, children }: { item: Item; children?: ReactNo
   const { t, lang } = useLang();
   return (
     <div className="flex flex-col gap-4">
-      <DishArt art={item.art} name={item.name_en} className="h-44 rounded-lg p-3" />
+      <DishArt art={item.art} name={item.name_en} className="h-52 rounded-lg p-3" steam />
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <span className="display tnum text-xl">{rupees(item.price_paise)}</span>
         <span className="inline-flex items-center gap-1.5 text-sm">

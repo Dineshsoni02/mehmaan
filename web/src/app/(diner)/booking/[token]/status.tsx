@@ -1,8 +1,9 @@
 "use client";
 
+import { Welcome } from "@/components/welcome";
 import { useEffect, useState } from "react";
 import { Icon, type IconName } from "@/components/icons";
-import { Blank, Button, LanguageButton, Notice, ThemeButton, useToast } from "@/components/ui";
+import { Blank, Button, Notice, useToast } from "@/components/ui";
 import { api } from "@/lib/api";
 import { dayIn, dayLabel, timeIn } from "@/lib/dates";
 import { useLang } from "@/lib/i18n";
@@ -76,17 +77,9 @@ export function BookingStatus({ token, initial }: { token: string; initial: OwnB
 
   const open = booking.status === "requested" || booking.status === "confirmed";
   return (
+    <>
+    <Welcome restaurant={lang === "hi" ? booking.restaurant_hi : booking.restaurant_en} title={t.yourBooking} />
     <main className="mx-auto flex max-w-lg flex-col gap-6 px-5 py-5">
-      <header className="flex items-start justify-between gap-3">
-        <div>
-          <p className="text-muted">{lang === "hi" ? booking.restaurant_hi : booking.restaurant_en}</p>
-          <h1 className="display text-2xl">{t.yourBooking}</h1>
-        </div>
-        <div className="flex shrink-0">
-          <LanguageButton />
-          <ThemeButton cookie="mh_theme" />
-        </div>
-      </header>
       <section className="rounded-lg border border-line bg-surface p-5">
         <div role="status" className="flex items-center gap-3 pb-4">
           <span
@@ -138,5 +131,6 @@ export function BookingStatus({ token, initial }: { token: string; initial: OwnB
         )}
       </div>
     </main>
+    </>
   );
 }

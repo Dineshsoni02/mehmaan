@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { DishArt } from "@/components/dish-art";
+import { Toran } from "@/components/toran";
 import { LanguageButton, ThemeButton } from "@/components/ui";
 import { useLang } from "@/lib/i18n";
 import type { Demo } from "@/lib/schemas";
@@ -23,10 +24,11 @@ export function Start({ demo }: { demo: Demo }) {
   const table = demo.tables.find((x) => x.label === label);
   return (
     <>
-    <header className="bg-band text-on-band">
-      <div className="mx-auto max-w-4xl px-5 pt-4 pb-16">
+    <header className="lamplight overflow-hidden bg-band text-on-band">
+      <Toran />
+      <div className="mx-auto max-w-5xl px-5 pb-20">
         <div className="flex items-center justify-between gap-4">
-          <p className="display text-lg">{lang === "hi" ? demo.restaurant_hi : demo.restaurant_en}</p>
+          <p className="sign text-xl">{lang === "hi" ? demo.restaurant_hi : demo.restaurant_en}</p>
           <div className="flex">
             <LanguageButton className="text-on-band" />
             <ThemeButton cookie="mh_theme" className="text-on-band" />
@@ -34,19 +36,19 @@ export function Start({ demo }: { demo: Demo }) {
         </div>
         <div className="mt-5 flex items-center justify-between gap-8">
           <div className="min-w-0">
-            <h1 className="display text-3xl">{t.demoTitle}</h1>
+            <h1 className="sign text-3xl">{t.demoTitle}</h1>
             <p className="mt-2 max-w-prose">{t.demoNote}</p>
           </div>
           <div className="hidden shrink-0 gap-3 md:flex">
             {DISHES.map(([name, art]) => (
-              <DishArt key={name} name={name} art={art} className="size-24 rounded-lg" />
+              <DishArt key={name} name={name} art={art} className="size-32 rounded-full" steam />
             ))}
           </div>
         </div>
       </div>
     </header>
-    <main className="mx-auto max-w-4xl px-5 pb-10">
-      <div className="-mt-9 grid gap-4 md:grid-cols-[3fr_2fr]">
+    <main className="mx-auto max-w-5xl px-5 pb-10">
+      <div className="-mt-12 grid gap-4 md:grid-cols-[3fr_2fr]">
         <section aria-labelledby="guest" className="rounded-lg bg-surface p-5 shadow-card">
           <h2 id="guest" className="display text-xl">
             {t.demoGuest}

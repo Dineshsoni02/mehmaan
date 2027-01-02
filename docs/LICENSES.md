@@ -9,7 +9,8 @@ Direct dependencies. Full versions are in `backend/uv.lock` and `web/package-loc
 | sqlalchemy, alembic | MIT | | zod | MIT |
 | psycopg, psycopg-binary | LGPL-3.0-only | | tailwindcss, @tailwindcss/turbopack | MIT |
 | uvicorn | BSD-3-Clause | | @fontsource-variable/anek-devanagari | OFL-1.1 |
-| argon2-cffi | MIT | | typescript | Apache-2.0 |
+| argon2-cffi | MIT | | @fontsource/yatra-one | OFL-1.1 |
+| langchain-google-genai | MIT | | typescript | Apache-2.0 |
 | segno | BSD | | eslint, eslint-config-next | MIT |
 | pytest, pytest-cov, mypy, ruff, pip-audit | MIT or Apache-2.0 | | @playwright/test | Apache-2.0 |
 | pytest-asyncio | Apache-2.0 | | @axe-core/playwright (tests only) | MPL-2.0 |

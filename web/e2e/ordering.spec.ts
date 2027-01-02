@@ -229,3 +229,23 @@ test("the diner cancels before staff accept, and the owner sets the limits", asy
   await expect(phone.getByRole("article")).toContainText("You cancelled this order.");
   await expect(tablet.getByText("Cancelled by the diner")).toBeVisible();
 });
+
+test("a dish flies into the order, leaves nothing behind, and stays put if motion is reduced", async ({ browser, restaurant }) => {
+  for (const reducedMotion of ["no-preference", "reduce"] as const) {
+    const phone = await device(browser, PHONE);
+    await phone.emulateMedia({ reducedMotion });
+    await scan(phone, restaurant, "8");
+    await phone.evaluate(() => {
+      const seen = window as unknown as { flew: number };
+      seen.flew = 0;
+      new MutationObserver((all) => {
+        for (const m of all) for (const n of m.addedNodes) if ((n as HTMLElement).dataset?.dish !== undefined) seen.flew++;
+      }).observe(document.body, { childList: true });
+    });
+    await add(phone, "Dal makhani");
+    await expect(phone.getByRole("button", { name: /^View order/ })).toBeVisible();
+    await expect(phone.locator("body > [data-dish]")).toHaveCount(0);
+    const flew = await phone.evaluate(() => (window as unknown as { flew: number }).flew);
+    expect(flew).toBe(reducedMotion === "reduce" ? 0 : 1);
+  }
+});

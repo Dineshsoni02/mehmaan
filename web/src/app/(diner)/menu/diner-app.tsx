@@ -8,6 +8,8 @@ import { Amount } from "@/components/amount";
 import { DishDetails, OptionPicker } from "@/components/dish-sheet";
 import { Icon } from "@/components/icons";
 import { MenuBrowser } from "@/components/menu-browser";
+import { Toran } from "@/components/toran";
+import { flyToBar } from "@/lib/fly";
 import { Stepper } from "@/components/stepper";
 import { Blank, Button, IconButton, LanguageButton, Sheet, ThemeButton, useToast } from "@/components/ui";
 import { api } from "@/lib/api";
@@ -163,7 +165,11 @@ function Ordering({ data }: { data: Data }) {
           look="add"
           className="w-full"
           aria-label={t.addNamed(title)}
-          onClick={() => (i.option_groups.length ? setDish(i.id) : store.setQuantity(i.id, [], 1))}
+          onClick={(event) => {
+            if (i.option_groups.length) return setDish(i.id);
+            flyToBar(event.currentTarget);
+            store.setQuantity(i.id, [], 1);
+          }}
         >
           {t.add}
         </Button>
@@ -179,10 +185,11 @@ function Ordering({ data }: { data: Data }) {
 
   return (
     <>
-      <header className="bg-band text-on-band">
-        <div className="mx-auto flex max-w-6xl items-start justify-between gap-2 px-4 pt-3 pb-5">
+      <header className="lamplight overflow-hidden bg-band text-on-band">
+        <Toran />
+        <div className="mx-auto flex max-w-6xl items-start justify-between gap-2 px-4 pt-1 pb-6">
           <div className="min-w-0 pt-2">
-            <h1 className="display text-2xl">{lang === "hi" ? data.visit.restaurant_hi : data.visit.restaurant_en}</h1>
+            <h1 className="sign text-2xl sm:text-3xl">{lang === "hi" ? data.visit.restaurant_hi : data.visit.restaurant_en}</h1>
             <p className="mt-2 inline-block rounded-sm bg-haldi px-2.5 pt-1 pb-0 text-sm font-bold text-on-haldi">
               {t.table(data.visit.table)}
             </p>
@@ -201,7 +208,7 @@ function Ordering({ data }: { data: Data }) {
 
       {/* A bar of its own, so that nothing floats over a dish or its price. */}
       {(assistant !== "off" || cart.cart.item_count > 0 || orders.length > 0 || live.status === "lost") && (
-      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-surface pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-card">
+      <div data-bar="" className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-surface/95 pt-3 backdrop-blur-md pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-card">
         <div className="mx-auto flex max-w-6xl flex-col gap-2 px-4">
           {live.status === "lost" && (
             <p role="alert" className="optical flex items-center gap-2 rounded-md bg-ink px-3 pb-1.5 text-sm font-semibold text-bg">
@@ -240,6 +247,7 @@ function Ordering({ data }: { data: Data }) {
             {cart.cart.item_count > 0 && (
               <m.button
                 type="button"
+                data-cart=""
                 onClick={() => setPanel("cart")}
                 initial={{ y: 24, opacity: 0 }}
                 animate={{ y: 0, opacity: 1 }}

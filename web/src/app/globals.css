@@ -1,58 +1,60 @@
 @import "tailwindcss";
 @import "@fontsource-variable/anek-devanagari/wdth.css";
+@import "@fontsource/yatra-one/latin.css";
+@import "@fontsource/yatra-one/devanagari.css";
 
 /*
  * Colour roles. Names say what a colour is for, not what it looks like.
- *   leaf   brand and navigation (banana leaf, curry leaf)
+ *   leaf   brand and navigation (the deep plum of jamun fruit)
  *   haldi  "add this": the one warm call to action
  *   chilli needs a person now: new orders, errors. Never decoration
  */
 :root {
   color-scheme: light;
-  --bg: #eef4ea;
+  --bg: #f8f3f7;
   --surface: #ffffff;
   --raised: #ffffff;
-  --sunken: #e2ecdd;
-  --ink: #14231a;
-  --muted: #4b5d50;
-  --line: #cfdcc9;
-  --control: #7b8f7e;
-  --leaf: #17593a;
+  --sunken: #eee4ec;
+  --ink: #26121f;
+  --muted: #67525f;
+  --line: #e5d8e1;
+  --control: #8f7787;
+  --leaf: #6e1b53;
   --on-leaf: #ffffff;
-  --leaf-soft: #d5e8d8;
-  --haldi: #f5b21a;
-  --on-haldi: #271a00;
-  --haldi-soft: #fdeec6;
-  --chilli: #b4231a;
+  --leaf-soft: #f6e0ed;
+  --haldi: #ffb21f;
+  --on-haldi: #2b1700;
+  --haldi-soft: #ffedc6;
+  --chilli: #bd2315;
   --on-chilli: #ffffff;
-  --chilli-soft: #fbe3df;
-  --band: #17593a;
+  --chilli-soft: #fde4de;
+  --band: #4a1139;
   --on-band: #ffffff;
-  --scrim: rgb(10 22 15 / 0.5);
-  --shade: 0 1px 2px rgb(20 35 26 / 0.08), 0 8px 24px -12px rgb(20 35 26 / 0.22);
+  --scrim: rgb(30 6 23 / 0.55);
+  --shade: 0 1px 2px rgb(56 14 43 / 0.08), 0 8px 24px -12px rgb(56 14 43 / 0.22);
 }
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --bg: #0d1410;
-  --surface: #161f19;
-  --raised: #1f2a22;
-  --sunken: #0a100c;
-  --ink: #ecf3ea;
-  --muted: #a5b6a6;
-  --line: #2c3a30;
-  --control: #6d8172;
-  --leaf: #86d3a0;
-  --on-leaf: #05200f;
-  --leaf-soft: #1d3a28;
-  --haldi: #f7be3e;
+  --bg: #140b12;
+  --surface: #1f131c;
+  --raised: #2a1b26;
+  --sunken: #0e070c;
+  --ink: #f6eaf2;
+  --muted: #bda7b6;
+  --line: #3d2a38;
+  --control: #8a7282;
+  --leaf: #e9a0cd;
+  --on-leaf: #350a25;
+  --leaf-soft: #472038;
+  --haldi: #ffc04a;
   --on-haldi: #271a00;
-  --haldi-soft: #3a2e10;
-  --chilli: #ff8c7c;
+  --haldi-soft: #40300f;
+  --chilli: #ff8f7f;
   --on-chilli: #2b0502;
   --chilli-soft: #44201b;
-  --band: #143424;
-  --on-band: #f1f8ee;
+  --band: #380d2c;
+  --on-band: #fff4fb;
   --scrim: rgb(0 0 0 / 0.62);
   --shade: 0 1px 2px rgb(0 0 0 / 0.4), 0 10px 28px -14px rgb(0 0 0 / 0.8);
 }
@@ -60,25 +62,25 @@
 @media (prefers-color-scheme: dark) {
   :root[data-theme="system"] {
     color-scheme: dark;
-    --bg: #0d1410;
-    --surface: #161f19;
-    --raised: #1f2a22;
-    --sunken: #0a100c;
-    --ink: #ecf3ea;
-    --muted: #a5b6a6;
-    --line: #2c3a30;
-    --control: #6d8172;
-    --leaf: #86d3a0;
-    --on-leaf: #05200f;
-    --leaf-soft: #1d3a28;
-    --haldi: #f7be3e;
+    --bg: #140b12;
+    --surface: #1f131c;
+    --raised: #2a1b26;
+    --sunken: #0e070c;
+    --ink: #f6eaf2;
+    --muted: #bda7b6;
+    --line: #3d2a38;
+    --control: #8a7282;
+    --leaf: #e9a0cd;
+    --on-leaf: #350a25;
+    --leaf-soft: #472038;
+    --haldi: #ffc04a;
     --on-haldi: #271a00;
-    --haldi-soft: #3a2e10;
-    --chilli: #ff8c7c;
+    --haldi-soft: #40300f;
+    --chilli: #ff8f7f;
     --on-chilli: #2b0502;
     --chilli-soft: #44201b;
-    --band: #143424;
-  --on-band: #f1f8ee;
+    --band: #380d2c;
+  --on-band: #fff4fb;
   --scrim: rgb(0 0 0 / 0.62);
     --shade: 0 1px 2px rgb(0 0 0 / 0.4), 0 10px 28px -14px rgb(0 0 0 / 0.8);
   }
@@ -172,6 +174,14 @@
   letter-spacing: -0.01em;
 }
 
+/* The hand of Indian sign painters, for the big titles that guests see. Too much character for
+   small headings, and staff have to read theirs at a glance. */
+@utility sign {
+  font-family: "Yatra One", var(--font-sans);
+  font-weight: 400;
+  letter-spacing: 0;
+}
+
 /* This font leaves more room below the letters than above (for Devanagari vowel signs),
    so text in a box looks too high. This puts it back in the optical centre. */
 @utility optical {
@@ -180,6 +190,69 @@
 
 @utility tnum {
   font-variant-numeric: tabular-nums;
+}
+
+/* Evening light behind the garland. */
+@utility lamplight {
+  background-image:
+    radial-gradient(38rem 16rem at 82% -10%, rgb(255 178 31 / 0.34), transparent 70%),
+    radial-gradient(30rem 18rem at 8% 120%, rgb(214 51 132 / 0.3), transparent 70%);
+}
+
+@keyframes sway {
+  from {
+    rotate: -5deg;
+  }
+  to {
+    rotate: 5deg;
+  }
+}
+@keyframes steam {
+  0% {
+    opacity: 0;
+    translate: 0 6px;
+  }
+  40% {
+    opacity: 0.7;
+  }
+  100% {
+    opacity: 0;
+    translate: 0 -12px;
+  }
+}
+@keyframes serve {
+  from {
+    transform: rotate(-70deg) scale(0.7);
+  }
+}
+@keyframes lift {
+  from {
+    transform: translateY(18%) scale(0.85);
+  }
+}
+
+@utility sway {
+  transform-box: fill-box;
+  transform-origin: top center;
+  animation: sway 3.2s ease-in-out infinite alternate;
+}
+@utility steam {
+  animation: steam 3s ease-out infinite;
+}
+
+/* A plate turns into place as it scrolls into view. Without support it is simply there. */
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    .serve,
+    .lift {
+      animation: serve linear both;
+      animation-timeline: view();
+      animation-range: entry 0% cover 28%;
+    }
+    .lift {
+      animation-name: lift;
+    }
+  }
 }
 
 @keyframes attention {

@@ -5,7 +5,7 @@
 | 1 | The migration role is not a superuser | A superuser ignores row-level security, so mistakes would stay hidden | One more role |
 | 2 | Foreign keys include the tenant | The database itself refuses a cross-restaurant link | Wider keys |
 | 3 | `/api` is passed on by `proxy.ts` at run time, not by `rewrites()` | The address is not baked into the build, as container-ready code needs | One hop through Next.js |
-| 4 | One font (Anek Devanagari, variable) for both scripts | English and Hindi match in weight and size | The font sits high, so boxes need an optical correction |
+| 4 | One text font (Anek Devanagari, variable) for both scripts, and Yatra One, after Indian sign painters, for big guest titles | English and Hindi match in weight and size | The font sits high, so boxes need an optical correction |
 | 5 | TypeScript 6, not 7 | The linter cannot use version 7 yet | Slower type checks |
 | 6 | Rate limits are counted in the API process | Enough for one API process | Needs a shared counter before a second one runs |
 | 7 | The limit per address is loose | A whole restaurant shares one Wi-Fi address | The limits per session and per sign-in do the work |
@@ -71,3 +71,5 @@
 | 67 | The assistant also runs on Gemini, behind the same `Brain` interface. The key decides the provider | One class and no change to the graph, the limits or the checks. Tests run it against a local stand-in | Two providers to keep working. Answer quality is not measured for either |
 | 69 | While a Gemini model answers 503, 500 or 429, a smaller one takes over for five minutes | Seen on the first day with a real key: the bigger model was overloaded and every guest got an apology | Simpler answers in that time |
 | 68 | The demo's start page takes the API key, and the server keeps it in an encrypted file, not the browser | The server makes the calls. Anything in a page's local storage can be read by every script on that page | `DATA_KEY` is in `.env` on the same computer, so this protects a copied file, not the computer |
+| 70 | The look: jamun plum, marigold, and a toran, the door garland that welcomes guests. Dishes stay drawings | The name means "guest". Drawings have no licence questions and fit every dish | Photos would sell better; a real restaurant should add its own |
+| 71 | Animations use CSS and the browser's own functions where possible: plates turn in while scrolling, a dish flies to the order. Nothing waits for them, and "reduce motion" switches them off | No extra library | Browsers without scroll animations show still plates |

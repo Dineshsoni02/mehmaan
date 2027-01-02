@@ -1,3 +1,5 @@
+import { useId } from "react";
+
 /**
  * Dish pictures, drawn from a short code stored with the dish: "kind:base:accent".
  * They are placeholders with some appetite until the restaurant supplies its own
@@ -64,9 +66,19 @@ function Dish({ kind, base, accent, seed }: { kind: string; base: string; accent
           <circle cx="50" cy="50" r="41" fill="none" stroke="#e7b07a" strokeWidth="2" strokeDasharray="38 220" strokeLinecap="round" transform="rotate(200 50 50)" />
           <circle cx="50" cy="50" r="35" fill="#7d431d" />
           <circle cx="50" cy="51" r="33.5" fill={base} />
+          {scatter(rand, 11, 30).map((p, i) => (
+            <circle key={i} cx={p.x} cy={p.y} r={r1(1 + rand() * 2.4)} fill="#ffb84d" opacity="0.4" />
+          ))}
           <g transform={`rotate(${swirl} 50 50)`}>
             {scatter(rand, 6, 21).map((p, i) => (
-              <rect key={i} x={p.x - 5.5} y={p.y - 5} width="11" height="10" rx="3.2" fill={accent} opacity="0.94" transform={`rotate(${p.a} ${p.x} ${p.y})`} />
+              <g key={i} transform={`translate(${p.x} ${p.y})`}>
+                <ellipse cx="0.8" cy="2.4" rx="7" ry="5.6" fill="#1d0a03" opacity="0.35" />
+                <g transform={`rotate(${p.a % 50})`}>
+                  <rect x="-6" y="-5.500" width="12" height="11" rx="3.4" fill={accent} />
+                  <rect x="-6" y="1" width="12" height="4.500" rx="2.200" fill="#7a3410" opacity="0.22" />
+                  <rect x="-4" y="-4.200" width="6" height="2.200" rx="1.100" fill="#fff" opacity="0.65" />
+                </g>
+              </g>
             ))}
             <path d="M28 44c8-10 20-12 30-6s12 16 4 21-18 1-17-6 9-7 12-3" fill="none" stroke="#fff3dd" strokeOpacity="0.75" strokeWidth="2.4" strokeLinecap="round" />
           </g>
@@ -116,10 +128,39 @@ function Dish({ kind, base, accent, seed }: { kind: string; base: string; accent
           </g>
         </>
       );
-    case "fried":
+    case "fried": {
+      // Green patties would vanish on the green plate.
+      const green = parseInt(base.slice(3, 5), 16) > parseInt(base.slice(1, 3), 16);
+      const plate = green ? <Plate rim="#e9dcc4" well="#f7eedd" /> : <Plate rim="#35604a" well="#3f7357" />;
+      const dip = (
+        <>
+          <circle cx="71" cy="70" r="11" fill="#f4efe3" />
+          <circle cx="71" cy="70" r="8.5" fill={green ? "#a8321c" : accent} />
+          <ellipse cx="68" cy="66.500" rx="3.400" ry="1.800" fill="#fff" opacity="0.45" transform="rotate(-30 68 66.5)" />
+        </>
+      );
+      // Only a samosa is a triangle; everything else from the pan is a rough round.
+      if (!/samosa/i.test(seed)) {
+        return (
+          <>
+            {plate}
+            {[[37, 37], [59, 35], [33, 58], [50, 55]].map(([x, y], i) => (
+              <g key={i} transform={`translate(${x} ${y}) rotate(${Math.round(rand() * 360)})`}>
+                <ellipse cx="1" cy="2.400" rx="12.500" ry="11.500" fill="#10231a" opacity="0.3" />
+                <path d="M0-12c4-1 7 2 9 4s4 6 2 10-4 8-9 9-10 0-12-5-3-9 0-13 6-4 10-5z" fill={base} />
+                {scatter(rand, 9, 8).map((p, n) => (
+                  <ellipse key={n} cx={r1(p.x - 50)} cy={r1(p.y - 50)} rx="2" ry="1.200" fill={n % 2 ? "#4a1d06" : "#ffe0a3"} opacity={n % 2 ? 0.35 : 0.55} transform={`rotate(${p.a} ${r1(p.x - 50)} ${r1(p.y - 50)})`} />
+                ))}
+              </g>
+            ))}
+            <Leaves seed={seed} n={2} radius={9} />
+            {dip}
+          </>
+        );
+      }
       return (
         <>
-          <Plate rim="#35604a" well="#3f7357" />
+          {plate}
           {[-90, 30, 150].map((a, i) => {
             const x = r1(48 + 15 * Math.cos((a * Math.PI) / 180));
             const y = r1(50 + 15 * Math.sin((a * Math.PI) / 180));
@@ -130,10 +171,10 @@ function Dish({ kind, base, accent, seed }: { kind: string; base: string; accent
               </g>
             );
           })}
-          <circle cx="71" cy="70" r="11" fill="#f4efe3" />
-          <circle cx="71" cy="70" r="8.5" fill={accent} />
+          {dip}
         </>
       );
+    }
     case "skewer":
       return (
         <>
@@ -145,7 +186,9 @@ function Dish({ kind, base, accent, seed }: { kind: string; base: string; accent
                 const veg = (i + row) % 3 === 2;
                 return (
                   <g key={x} transform={`rotate(${Math.round(rand() * 16 - 8)} ${x} ${y})`}>
+                    <rect x={x - 5} y={y - 6} width="12" height="16" rx="4" fill="#0c1214" opacity="0.35" />
                     <rect x={x - 6} y={y - 8} width="12" height="16" rx="4" fill={veg ? accent : base} />
+                    <rect x={x - 4.5} y={y - 6.8} width="7" height="2.400" rx="1.200" fill="#fff" opacity="0.4" />
                     {!veg && <path d={`M${x - 3} ${y - 5}l5 3M${x - 3} ${y + 2}l5 3`} stroke="#2a0f05" strokeOpacity="0.5" strokeWidth="1.6" strokeLinecap="round" />}
                   </g>
                 );
@@ -207,17 +250,71 @@ function Dish({ kind, base, accent, seed }: { kind: string; base: string; accent
   }
 }
 
-export function DishArt({ art, name, className = "" }: { art: string; name: string; className?: string }) {
+const RADIUS: Record<string, number> = { curry: 41, bowl: 39, sweet: 37 };
+
+export function DishArt({
+  art,
+  name,
+  className = "",
+  steam = false,
+}: {
+  art: string;
+  name: string;
+  className?: string;
+  /** For one big picture, not for a whole list of them. */
+  steam?: boolean;
+}) {
+  const id = useId();
+  const [light, shade] = [`${id}light`, `${id}shade`];
   const [kind = "sweet", base = "#c98a3a", accent = "#f5d9a0"] = art ? art.split(":") : [];
   return (
     <span
       aria-hidden="true"
-      className={`block overflow-hidden ${className}`}
-      style={{ background: `color-mix(in srgb, ${base} 26%, var(--sunken))` }}
+      data-dish=""
+      className={`relative block overflow-hidden ${className}`}
+      style={{
+        background: `radial-gradient(circle at 25% 15%, color-mix(in oklab, ${base} 34%, var(--surface)), color-mix(in oklab, ${base} 62%, var(--sunken)))`,
+      }}
     >
-      <svg viewBox="2 2 96 96" className="size-full" preserveAspectRatio="xMidYMid meet">
+      <svg
+        viewBox="0 0 100 100"
+        className={`size-full transition-[rotate,scale] duration-500 ease-out group-hover:scale-108 ${kind === "glass" ? "lift" : "serve group-hover:rotate-12"}`}
+        preserveAspectRatio="xMidYMid meet"
+      >
+        <defs>
+          {/* One lamp from the top left for every dish, so that they belong together. */}
+          <radialGradient id={light} cx="0.3" cy="0.22" r="0.85">
+            <stop offset="0" stopColor="#fff" stopOpacity="0.42" />
+            <stop offset="0.38" stopColor="#fff" stopOpacity="0" />
+            <stop offset="0.72" stopColor="#1d0614" stopOpacity="0" />
+            <stop offset="1" stopColor="#1d0614" stopOpacity="0.42" />
+          </radialGradient>
+          <radialGradient id={shade}>
+            <stop offset="0.7" stopColor="#1d0614" stopOpacity="0.45" />
+            <stop offset="1" stopColor="#1d0614" stopOpacity="0" />
+          </radialGradient>
+        </defs>
+        {kind !== "glass" && <circle cx="52" cy="56" r="47" fill={`url(#${shade})`} />}
         <Dish kind={kind} base={base} accent={accent} seed={name} />
+        {kind !== "glass" && <circle cx="50" cy="50" r={RADIUS[kind] ?? 42} fill={`url(#${light})`} />}
       </svg>
+      {steam && ["curry", "rice", "bread"].includes(kind) && (
+        <svg viewBox="0 0 100 100" className="absolute inset-0 size-full">
+          {[38, 50, 62].map((x, i) => (
+            <path
+              key={x}
+              d={`M${x} 46c-5-7 5-11 0-18s5-11 0-17`}
+              className="steam"
+              style={{ animationDelay: `${i * 0.9}s` }}
+              fill="none"
+              stroke="#fff"
+              strokeWidth="2.6"
+              strokeLinecap="round"
+              opacity="0"
+            />
+          ))}
+        </svg>
+      )}
     </span>
   );
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import * as m from "motion/react-m";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useLang } from "@/lib/i18n";
 import { CHEAP_PAISE, matches, noFilters, type Filters } from "@/lib/menu-search";
@@ -103,12 +104,12 @@ export function MenuBrowser({
             key={category.id}
             id={`section-${category.id}`}
             aria-labelledby={`heading-${category.id}`}
-            className="scroll-mt-16 pt-6"
+            className="scroll-mt-16 pt-8"
           >
-            <h2 id={`heading-${category.id}`} className="display pb-3 text-xl">
+            <h2 id={`heading-${category.id}`} className="sign pb-3 text-2xl">
               {name(category)}
             </h2>
-            <ul className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+            <ul className="grid gap-3 md:grid-cols-3 md:gap-4 xl:grid-cols-4">
               {items.map((item) => (
                 <DishCard key={item.id} item={item} onOpen={() => onOpen(item)} action={action?.(item)} />
               ))}
@@ -155,8 +156,8 @@ function SectionNav({ categories }: { categories: Category[] }) {
   }, [current]);
 
   return (
-    <nav aria-label={t.categories} className="sticky top-0 z-20 border-b border-line bg-bg">
-      <div ref={bar} className="relative mx-auto flex max-w-6xl gap-1 overflow-x-auto px-3 [scrollbar-width:none]">
+    <nav aria-label={t.categories} className="sticky top-0 z-20 border-b border-line bg-bg/92 backdrop-blur-md">
+      <div ref={bar} className="relative mx-auto flex max-w-6xl gap-1 overflow-x-auto px-4 py-1.5 [scrollbar-width:none]">
         {categories.map((category) => {
           const on = category.id === current;
           return (
@@ -164,9 +165,17 @@ function SectionNav({ categories }: { categories: Category[] }) {
               key={category.id}
               href={`#section-${category.id}`}
               aria-current={on ? "true" : undefined}
-              className={`optical flex min-h-13 shrink-0 items-center border-b-4 px-3 text-sm font-semibold whitespace-nowrap -outline-offset-4 ${on ? "border-haldi text-ink" : "border-transparent text-muted hover:text-ink"}`}
+              className={`relative flex min-h-11 shrink-0 items-center rounded-full px-4 text-sm font-semibold whitespace-nowrap transition-colors duration-200 -outline-offset-2 ${on ? "text-on-leaf" : "text-muted hover:text-ink"}`}
             >
-              {name(category)}
+              {on && (
+                <m.span
+                  aria-hidden
+                  layoutId="section"
+                  className="absolute inset-0 rounded-full bg-leaf"
+                  transition={{ type: "spring", stiffness: 480, damping: 38 }}
+                />
+              )}
+              <span className="optical relative">{name(category)}</span>
             </a>
           );
         })}
@@ -189,8 +198,10 @@ export function DishCard({
 }) {
   const { t, lang, name } = useLang();
   const title = name(item);
+  // On wide screens the picture is on top and the button is beside the price.
+  const bottom = "md:absolute md:right-3 md:bottom-3 md:w-28";
   return (
-    <li className={`relative flex gap-3 rounded-lg p-3 transition-[translate] duration-150 hover:-translate-y-0.5 motion-reduce:hover:translate-y-0 ${outlined ? "border border-line bg-raised" : "bg-surface shadow-card"}`}>
+    <li className={`group relative flex gap-3 rounded-lg p-3 transition-[translate] duration-200 ease-out hover:-translate-y-1 motion-reduce:hover:translate-y-0 ${outlined ? "" : "md:flex-col-reverse"} ${outlined ? "border border-line bg-raised" : "bg-surface shadow-card"}`}>
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <div className="flex items-center gap-2">
           <DietMark diet={item.diet} />
@@ -210,7 +221,7 @@ export function DishCard({
         <p className="line-clamp-2 text-sm text-muted">
           {(lang === "hi" ? item.description_hi : item.description_en) || item.description_en}
         </p>
-        <p className="mt-auto flex flex-wrap items-center gap-x-2 pt-1">
+        <p className={`mt-auto flex flex-wrap items-center gap-x-2 pt-1 ${outlined ? "" : "md:min-h-11 md:pr-32"}`}>
           <span className="display tnum text-lg">{rupees(item.price_paise)}</span>
           {item.available && item.portions_left !== null && (
             <span className="rounded-sm bg-haldi-soft optical px-2 pb-0.5 text-xs font-semibold">
@@ -219,17 +230,17 @@ export function DishCard({
           )}
         </p>
       </div>
-      <div className="flex w-28 shrink-0 flex-col items-stretch gap-2">
+      <div className={`flex w-28 shrink-0 flex-col items-stretch gap-2 ${outlined ? "" : "md:w-full"}`}>
         <DishArt
           art={item.art}
           name={item.name_en}
-          className={`h-24 rounded-md ${item.available ? "" : "opacity-60 grayscale"}`}
+          className={`h-24 rounded-md ${outlined ? "" : "md:h-40"} ${item.available ? "" : "opacity-60 grayscale"}`}
         />
         {item.available ? (
           // Above the card-wide button.
-          action && <div className="relative z-10">{action}</div>
+          action && <div className={`relative z-10 ${outlined ? "" : bottom}`}>{action}</div>
         ) : (
-          <span className="optical grid min-h-11 place-items-center rounded-md bg-sunken text-sm font-semibold">
+          <span className={`optical grid min-h-11 place-items-center rounded-md bg-sunken text-sm font-semibold ${outlined ? "" : bottom}`}>
             {t.soldOut}
           </span>
         )}
