@@ -39,7 +39,7 @@ export function Button({
       {...rest}
       aria-busy={busy || undefined}
       disabled={rest.disabled || busy}
-      className={`inline-flex items-center justify-center gap-2 rounded-md border px-4 optical font-semibold transition-transform duration-150 active:scale-[0.97] disabled:opacity-55 ${big ? "min-h-14 text-lg" : "min-h-11 text-sm"} ${looks[look]} ${className}`}
+      className={`inline-flex items-center justify-center gap-2 rounded-md border px-4 optical font-semibold transition-[scale,filter] duration-150 enabled:hover:brightness-95 active:scale-[0.97] disabled:opacity-55 ${big ? "min-h-14 text-lg" : "min-h-11 text-sm"} ${looks[look]} ${className}`}
     >
       {children}
     </button>

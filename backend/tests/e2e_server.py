@@ -17,7 +17,7 @@ from zoneinfo import ZoneInfo
 import uvicorn
 from langchain_core.messages import AIMessage, HumanMessage
 
-from app.ai.model import Ask, OnText, Reply, Role
+from app.ai.model import Ask, ModelError, OnText, Reply, Role
 from app.main import create_app
 from fake_brain import calls, results, route
 
@@ -103,6 +103,9 @@ class RuleBrain:
 
     async def ask(self, ask: Ask, on_text: OnText | None = None) -> Reply:
         guest = [m for m in ask.messages if isinstance(m, HumanMessage)][-1].text
+        if "please break" in guest:
+            # Not "again": one test must not open the circuit breaker of all the others.
+            raise ModelError("http_400", again=False)
         step: Any
         if ask.role == "router":
             step = _skill(guest.split("\n")[-1].removeprefix("guest: "))

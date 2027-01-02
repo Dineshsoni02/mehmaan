@@ -40,7 +40,7 @@ export function AssistantKey({ demo }: { demo: Demo }) {
   }
 
   return (
-    <section aria-labelledby="assistant" className="mt-4 flex flex-wrap items-center justify-between gap-4 rounded-lg bg-surface p-5">
+    <section aria-labelledby="assistant" className="mt-4 flex flex-wrap items-center justify-between gap-4 rounded-lg bg-surface p-5 shadow-card">
       <div className="min-w-0 flex-1 basis-64">
         <h2 id="assistant" className="display text-xl">
           {t.demoAi}

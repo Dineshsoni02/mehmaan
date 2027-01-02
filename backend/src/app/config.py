@@ -69,6 +69,8 @@ class Settings(BaseSettings):
     ai_router_model: str = "claude-haiku-5-5"
     gemini_agent_model: str = "gemini-3.8-flash"
     gemini_router_model: str = "gemini-3.5-flash-lite"
+    # While one of them is overloaded: the agent uses the router's model, the router this one.
+    gemini_spare_model: str = "gemini-3.1-flash-lite"
     # US dollars per million tokens: input, output. Used for the cap, so it must be right;
     # a model that is not listed here is refused at the start. Checked 2026-12-10, and
     # Gemini 2027-01-02. Its free tier is counted as if it were paid.
@@ -77,6 +79,7 @@ class Settings(BaseSettings):
         "claude-haiku-5-5": (Decimal("0.10"), Decimal("0.50")),
         "gemini-3.8-flash": (Decimal("1.50"), Decimal("7.50")),
         "gemini-3.5-flash-lite": (Decimal("0.30"), Decimal("2.50")),
+        "gemini-3.1-flash-lite": (Decimal("0.25"), Decimal("1.50")),
     }
     ai_daily_cap_cents: int = Field(default=100, ge=0)  # per restaurant and UTC day
     ai_call_timeout_s: float = Field(default=20, gt=0)
@@ -114,7 +117,7 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def _prices_known(self) -> Settings:
         used = {self.ai_agent_model, self.ai_router_model}
-        used |= {self.gemini_agent_model, self.gemini_router_model}
+        used |= {self.gemini_agent_model, self.gemini_router_model, self.gemini_spare_model}
         if missing := used - set(self.ai_prices):
             raise ValueError(f"no price for {sorted(missing)}, so the spending cap cannot work")
         return self

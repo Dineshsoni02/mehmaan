@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 import uuid
 from collections.abc import Iterator
 from pathlib import Path
@@ -13,7 +14,7 @@ from langchain_core.messages import AnyMessage, HumanMessage, ToolMessage
 from pydantic import SecretStr
 
 from app.ai.graph import Route
-from app.ai.model import Ask, GeminiBrain, ModelError, connect, with_key
+from app.ai.model import REST_S, Ask, GeminiBrain, ModelError, connect, with_key
 from app.ai.tools import SEE_CART
 from app.config import Settings
 from conftest import serve
@@ -102,6 +103,31 @@ async def test_failures_are_one_kind_of_error(keyed: Settings, gemini: FakeGemin
     with pytest.raises(ModelError) as caught:
         await GeminiBrain(gone).ask(ask)
     assert caught.value.kind == "connection"
+
+
+async def test_a_busy_model_is_replaced_for_a_while(
+    keyed: Settings, gemini: FakeGemini, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    gemini.answer = lambda _: [{"text": "Hi."}]
+    gemini.busy = {keyed.gemini_agent_model}
+    brain = GeminiBrain(keyed)
+    ask = Ask("agent", "x", [HumanMessage("hi")])
+    with pytest.raises(ModelError) as caught:
+        await brain.ask(ask)
+    assert caught.value.again, "the guard tries once more, and then it works"
+    for _ in range(2):
+        assert (await brain.ask(ask)).model == keyed.gemini_router_model
+    assert len(gemini.asked) == 3, "the busy model is not asked again and again"
+
+    gemini.busy.add(keyed.gemini_router_model)
+    with pytest.raises(ModelError):
+        await brain.ask(ask)
+    assert (await brain.ask(ask)).model == keyed.gemini_spare_model
+
+    gemini.busy.clear()
+    later = time.monotonic() + REST_S + 1
+    monkeypatch.setattr("app.ai.model.time.monotonic", lambda: later)
+    assert (await brain.ask(ask)).model == keyed.gemini_agent_model
 
 
 async def test_a_key_from_the_start_page_turns_the_assistant_on(

@@ -315,6 +315,7 @@ export const en = {
   // Assistant
   assistant: "Assistant",
   askAssistant: "Ask",
+  askWhy: "Not sure what to eat? The assistant knows the menu.",
   assistantIs: "An AI helper. It can be wrong; your order card is always exact.",
   callPerson: "Call staff",
   staffCalled: "Staff have been told. Someone will come to your table.",
@@ -327,6 +328,8 @@ export const en = {
   chatThinking: "The assistant is writing",
   chatLost: "No connection. The answer goes on when it is back.",
   chatInterrupted: "That answer was cut off. Please ask again.",
+  chatBusy: "The assistant is very busy and could not answer. Try again, or use the menu: ordering works as always.",
+  chatAgain: "Try again",
   assistantDown: "The assistant is not available right now. Please use the menu: ordering works as always.",
   checkOrder: (price: string) => `Check and send, ${price}`,
 
@@ -938,6 +941,7 @@ export const hi: Strings = {
 
   assistant: "सहायक",
   askAssistant: "पूछें",
+  askWhy: "तय नहीं कर पा रहे? सहायक पूरा मेन्यू जानता है।",
   assistantIs: "यह AI सहायक है। इससे ग़लती हो सकती है; आपका ऑर्डर कार्ड हमेशा सही होता है।",
   callPerson: "स्टाफ़ बुलाएँ",
   staffCalled: "स्टाफ़ को बता दिया है। कोई आपकी टेबल पर आएगा।",
@@ -950,6 +954,8 @@ export const hi: Strings = {
   chatThinking: "सहायक लिख रहा है",
   chatLost: "इंटरनेट नहीं है। लौटते ही जवाब आगे बढ़ेगा।",
   chatInterrupted: "जवाब बीच में रुक गया। कृपया फिर पूछें।",
+  chatBusy: "सहायक अभी बहुत व्यस्त है और जवाब नहीं दे पाया। फिर कोशिश करें, या मेन्यू से ऑर्डर करें।",
+  chatAgain: "फिर कोशिश करें",
   assistantDown: "सहायक अभी उपलब्ध नहीं है। मेन्यू से ऑर्डर हमेशा की तरह चलता है।",
   checkOrder: (price) => `देखकर भेजें, ${price}`,
 

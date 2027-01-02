@@ -1,13 +1,20 @@
 "use client";
 
 import { useState } from "react";
+import { DishArt } from "@/components/dish-art";
 import { LanguageButton, ThemeButton } from "@/components/ui";
 import { useLang } from "@/lib/i18n";
 import type { Demo } from "@/lib/schemas";
 import { AssistantKey } from "./assistant-key";
 
 const link =
-  "optical inline-flex min-h-14 items-center justify-center rounded-md px-5 text-center text-lg font-semibold transition-transform duration-150 active:scale-[0.97]";
+  "optical inline-flex min-h-14 items-center justify-center rounded-md px-5 text-center text-lg font-semibold transition-[scale,filter] duration-150 hover:brightness-95 active:scale-[0.97]";
+
+const DISHES = [
+  ["Dal makhani", "curry:#5b2c1a:#f3e0c0"],
+  ["Paneer tikka", "skewer:#d9731f:#4f8a3c"],
+  ["Samosa", "fried:#c98a3a:#6f9b3c"],
+] as const;
 
 /** Only in the local demo: both sides of the restaurant, one tap away. */
 export function Start({ demo }: { demo: Demo }) {
@@ -15,19 +22,32 @@ export function Start({ demo }: { demo: Demo }) {
   const [label, setLabel] = useState(demo.tables[0]?.label ?? "");
   const table = demo.tables.find((x) => x.label === label);
   return (
-    <main className="mx-auto max-w-4xl px-5 py-6">
-      <div className="flex items-center justify-between gap-4">
-        <p className="display text-lg">{lang === "hi" ? demo.restaurant_hi : demo.restaurant_en}</p>
-        <div className="flex">
-          <LanguageButton />
-          <ThemeButton cookie="mh_theme" />
+    <>
+    <header className="bg-band text-on-band">
+      <div className="mx-auto max-w-4xl px-5 pt-4 pb-16">
+        <div className="flex items-center justify-between gap-4">
+          <p className="display text-lg">{lang === "hi" ? demo.restaurant_hi : demo.restaurant_en}</p>
+          <div className="flex">
+            <LanguageButton className="text-on-band" />
+            <ThemeButton cookie="mh_theme" className="text-on-band" />
+          </div>
+        </div>
+        <div className="mt-5 flex items-center justify-between gap-8">
+          <div className="min-w-0">
+            <h1 className="display text-3xl">{t.demoTitle}</h1>
+            <p className="mt-2 max-w-prose">{t.demoNote}</p>
+          </div>
+          <div className="hidden shrink-0 gap-3 md:flex">
+            {DISHES.map(([name, art]) => (
+              <DishArt key={name} name={name} art={art} className="size-24 rounded-lg" />
+            ))}
+          </div>
         </div>
       </div>
-      <h1 className="display mt-6 text-3xl text-leaf">{t.demoTitle}</h1>
-      <p className="mt-2 max-w-prose text-muted">{t.demoNote}</p>
-
-      <div className="mt-7 grid items-start gap-4 md:grid-cols-[3fr_2fr]">
-        <section aria-labelledby="guest" className="rounded-lg bg-surface p-5">
+    </header>
+    <main className="mx-auto max-w-4xl px-5 pb-10">
+      <div className="-mt-9 grid gap-4 md:grid-cols-[3fr_2fr]">
+        <section aria-labelledby="guest" className="rounded-lg bg-surface p-5 shadow-card">
           <h2 id="guest" className="display text-xl">
             {t.demoGuest}
           </h2>
@@ -77,7 +97,7 @@ export function Start({ demo }: { demo: Demo }) {
           {!demo.phones && <p className="mt-4 text-sm text-muted">{t.demoNoPhones}</p>}
         </section>
 
-        <section aria-labelledby="staff" className="rounded-lg bg-surface p-5">
+        <section aria-labelledby="staff" className="rounded-lg bg-surface p-5 shadow-card">
           <h2 id="staff" className="display text-xl">
             {t.demoStaff}
           </h2>
@@ -93,5 +113,6 @@ export function Start({ demo }: { demo: Demo }) {
       </div>
       <AssistantKey demo={demo} />
     </main>
+    </>
   );
 }

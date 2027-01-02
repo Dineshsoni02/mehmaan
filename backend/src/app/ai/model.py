@@ -7,6 +7,7 @@ scripted one that lives with the tests, so the app itself has no way to run on a
 from __future__ import annotations
 
 import json
+import time
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol
@@ -157,11 +158,20 @@ class ClaudeBrain:
 BLOCKED = {"SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII", "RECITATION"}
 
 
+# So long a model that was overloaded is left alone. Google can take ten seconds or more to
+# say so, and a guest should not wait for that again and again.
+REST_S = 300.0
+
+
 class GeminiBrain:
     """Google's Gemini API through LangChain.
 
     A tool call comes with a signature that must go back unchanged while a tool loop runs,
     or the next call is refused. LangChain keeps it in `additional_kwargs`.
+
+    Google answers 503 or 429 quite often when a model is busy, for minutes. Then a smaller
+    model takes over: a simpler answer is better for a guest than none. It costs less, so
+    what `Guard` set aside is enough.
     """
 
     def __init__(self, settings: Settings) -> None:
@@ -171,8 +181,13 @@ class GeminiBrain:
             "router": settings.gemini_router_model,
             "agent": settings.gemini_agent_model,
         }
+        self._spare = {
+            settings.gemini_agent_model: settings.gemini_router_model,
+            settings.gemini_router_model: settings.gemini_spare_model,
+        }
+        self._busy_until: dict[str, float] = {}
         self._chat = {
-            role: ChatGoogleGenerativeAI(
+            model: ChatGoogleGenerativeAI(
                 model=model,
                 api_key=settings.gemini_api_key,
                 base_url=settings.gemini_base_url,
@@ -183,18 +198,26 @@ class GeminiBrain:
                 max_retries=1,  # one try: `Guard` retries. 0 would mean Google's default of 5.
                 thinking_level="low",
             )
-            for role, model in self._models.items()
+            for model in {*self._models.values(), *self._spare.values()}
         }
 
     def model_for(self, role: Role) -> str:
         return self._models[role]
 
+    def _pick(self, role: Role) -> str:
+        name, now = self._models[role], time.monotonic()
+        while self._busy_until.get(name, 0) > now and name in self._spare:
+            name = self._spare[name]
+        return name
+
     async def ask(self, ask: Ask, on_text: OnText | None = None) -> Reply:
-        model: Runnable[LanguageModelInput, AIMessage] = self._chat[ask.role]
+        name = self._pick(ask.role)
+        chat = self._chat[name]
+        model: Runnable[LanguageModelInput, AIMessage] = chat
         if ask.tools:
-            model = self._chat[ask.role].bind_tools(ask.tools)
+            model = chat.bind_tools(ask.tools)
         elif ask.schema:
-            model = self._chat[ask.role].bind(
+            model = chat.bind(
                 response_mime_type="application/json",
                 response_json_schema=ask.schema.model_json_schema(),
             )
@@ -210,6 +233,8 @@ class GeminiBrain:
             if not isinstance(cause, APIError):
                 raise ModelError("provider", again=False) from exc
             busy = cause.code in (408, 409, 429) or cause.code >= 500
+            if cause.code in (429, 500, 503):
+                self._busy_until[name] = time.monotonic() + REST_S
             raise ModelError(f"http_{cause.code}", again=busy) from exc
         except httpx2.TimeoutException as exc:
             raise ModelError("timeout", again=True) from exc
@@ -228,7 +253,7 @@ class GeminiBrain:
                 additional_kwargs=whole.additional_kwargs,
                 id=whole.id,
             ),
-            model=self.model_for(ask.role),
+            model=name,
             input_tokens=usage.get("input_tokens") or ask.size_bytes(),
             output_tokens=usage.get("output_tokens", 0),
             cut_short=None if stop == "STOP" else early,

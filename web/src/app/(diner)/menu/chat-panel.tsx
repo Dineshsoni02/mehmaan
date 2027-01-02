@@ -69,7 +69,8 @@ export function ChatPanel({
   const on = status === "on";
 
   // New words stay in sight, unless the guest has scrolled up to read.
-  const count = events.length + (sending ? 1 : 0);
+  // The order card comes a moment after the words, so a change of the cart counts too.
+  const count = `${events.length + (sending ? 1 : 0)} ${cart.totals.total_paise}`;
   const first = useRef(true);
   useEffect(() => {
     const box = end.current?.closest(".overflow-y-auto");
@@ -137,7 +138,10 @@ export function ChatPanel({
             <Guest text={turn.guest} />
             {turn.text && (
               // Plain text on purpose: whatever the model writes, markup stays letters.
-              <m.p {...enter} className="max-w-[88%] whitespace-pre-wrap">
+              <m.p
+                {...enter}
+                className="max-w-[88%] self-start rounded-lg rounded-bl-sm border border-line bg-raised px-4 pt-2.5 pb-1.5 whitespace-pre-wrap"
+              >
                 {turn.text}
               </m.p>
             )}
@@ -172,9 +176,15 @@ export function ChatPanel({
               }
               if (event.kind === "failed") {
                 return (
-                  <Notice key={i} tone="alert">
-                    {event.code === "interrupted" ? t.chatInterrupted : t.assistantDown}
-                  </Notice>
+                  <div key={i} className="flex flex-col items-start gap-2">
+                    <Notice tone="alert">
+                      {event.code === "interrupted" ? t.chatInterrupted : t.chatBusy}
+                    </Notice>
+                    {/* Only for the newest question: an old one would be out of place. */}
+                    {on && !waiting && turn === turns.at(-1) && (
+                      <Button onClick={() => void send(turn.guest)}>{t.chatAgain}</Button>
+                    )}
+                  </div>
                 );
               }
               return null;

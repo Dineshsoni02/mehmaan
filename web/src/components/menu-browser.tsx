@@ -76,7 +76,7 @@ export function MenuBrowser({
               type="button"
               aria-pressed={filters[key]}
               onClick={() => setFilters({ ...filters, [key]: !filters[key] })}
-              className={`optical inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full border px-4 text-sm font-semibold whitespace-nowrap ${filters[key] ? "border-leaf bg-leaf text-on-leaf" : "border-control bg-surface text-ink"}`}
+              className={`optical inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full border px-4 transition-[filter] hover:brightness-95 text-sm font-semibold whitespace-nowrap ${filters[key] ? "border-leaf bg-leaf text-on-leaf" : "border-control bg-surface text-ink"}`}
             >
               {filters[key] && <Icon name="check" size={16} />}
               {label}
@@ -164,7 +164,7 @@ function SectionNav({ categories }: { categories: Category[] }) {
               key={category.id}
               href={`#section-${category.id}`}
               aria-current={on ? "true" : undefined}
-              className={`optical flex min-h-13 shrink-0 items-center border-b-4 px-3 text-sm font-semibold whitespace-nowrap -outline-offset-4 ${on ? "border-haldi text-ink" : "border-transparent text-muted"}`}
+              className={`optical flex min-h-13 shrink-0 items-center border-b-4 px-3 text-sm font-semibold whitespace-nowrap -outline-offset-4 ${on ? "border-haldi text-ink" : "border-transparent text-muted hover:text-ink"}`}
             >
               {name(category)}
             </a>
@@ -190,7 +190,7 @@ export function DishCard({
   const { t, lang, name } = useLang();
   const title = name(item);
   return (
-    <li className={`relative flex gap-3 rounded-lg p-3 ${outlined ? "border border-line bg-raised" : "bg-surface shadow-card"}`}>
+    <li className={`relative flex gap-3 rounded-lg p-3 transition-[translate] duration-150 hover:-translate-y-0.5 motion-reduce:hover:translate-y-0 ${outlined ? "border border-line bg-raised" : "bg-surface shadow-card"}`}>
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <div className="flex items-center gap-2">
           <DietMark diet={item.diet} />

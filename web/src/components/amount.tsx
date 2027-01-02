@@ -7,7 +7,7 @@ import { rupees } from "@/lib/money";
 /** An amount that rolls to its new value, so a change is noticed. */
 export function Amount({ paise, className = "" }: { paise: number; className?: string }) {
   return (
-    <span className={`tnum relative inline-flex overflow-hidden ${className}`}>
+    <span className={`tnum relative inline-flex shrink-0 overflow-hidden ${className}`}>
       <AnimatePresence mode="popLayout" initial={false}>
         <m.span
           key={paise}

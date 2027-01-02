@@ -162,3 +162,32 @@ test("the owner makes an offer and the guest's phone shows it at once", async ({
   await phone.getByRole("button", { name: /^View order/ }).click();
   await expect(phone.getByRole("button", { name: "Use the offer: Monsoon" })).toBeVisible();
 });
+
+test("the bar at the bottom covers nothing, and a failed answer can be asked again", async ({ browser, restaurant }) => {
+  const phone = await device(browser, PHONE);
+  await scan(phone, restaurant, "6");
+  const button = phone.getByRole("button", { name: "Ask", exact: true });
+  // At the end of the page the last dish is above the bar.
+  await phone.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  const last = await phone.getByRole("main").getByRole("listitem").last().boundingBox();
+  const bar = await button.boundingBox();
+  expect(last!.y + last!.height).toBeLessThan(bar!.y);
+
+  // A big order on the smallest phone: the price is never cut off.
+  await add(phone, "Dal makhani");
+  await phone.setViewportSize({ width: 320, height: 640 });
+  const price = phone.getByRole("button", { name: /^View order/ }).getByText("₹252");
+  await expect(price).toBeVisible();
+  const cut = await price.evaluate((e) => {
+    const box = e.parentElement!;
+    return box.scrollWidth - box.clientWidth;
+  });
+  expect(cut).toBeLessThanOrEqual(1);
+
+  await button.click();
+  await ask(phone, "please break");
+  await expect(chat(phone).getByText("The assistant is very busy", { exact: false })).toBeVisible();
+  await chat(phone).getByRole("button", { name: "Try again" }).click();
+  await expect(chat(phone).getByText("please break", { exact: true })).toHaveCount(2);
+  await expect(chat(phone).getByRole("button", { name: "Try again" })).toHaveCount(1);
+});

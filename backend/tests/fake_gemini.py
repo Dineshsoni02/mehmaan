@@ -37,6 +37,7 @@ class FakeGemini:
     def __init__(self, port: int = 0) -> None:
         self.asked: list[tuple[str, dict[str, Any]]] = []
         self.status = 200
+        self.busy: set[str] = set()  # models that answer 503
         self.finish = "STOP"
         self.answer: Callable[[dict[str, Any]], list[Part]] = simple
         outer = self
@@ -71,6 +72,8 @@ class FakeGemini:
                 outer.asked.append((self.path, body))
                 if self._stopped():
                     return
+                if any(f"/{model}:" in self.path for model in outer.busy):
+                    return self._refuse(503, "This model is currently experiencing high demand.")
                 parts = [p for c in body["contents"] for p in c["parts"]]
                 if any("functionCall" in p and not p.get("thoughtSignature") for p in parts):
                     return self._refuse(400, "Function call is missing a thought_signature")

@@ -194,12 +194,15 @@ function Ordering({ data }: { data: Data }) {
           </div>
         </div>
       </header>
-      <main className="pb-56">
+      {/* Room for the bar below, also with an order strip in it. */}
+      <main className="pb-44">
         <MenuBrowser menu={menu} vegFirst={data.me.diet === "veg"} onOpen={(i) => setDish(i.id)} action={action} />
       </main>
 
-      <div className="pointer-events-none fixed inset-x-0 bottom-0 z-30 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-        <div className="pointer-events-auto mx-auto flex max-w-lg flex-col gap-2">
+      {/* A bar of its own, so that nothing floats over a dish or its price. */}
+      {(assistant !== "off" || cart.cart.item_count > 0 || orders.length > 0 || live.status === "lost") && (
+      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-surface pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-card">
+        <div className="mx-auto flex max-w-6xl flex-col gap-2 px-4">
           {live.status === "lost" && (
             <p role="alert" className="optical flex items-center gap-2 rounded-md bg-ink px-3 pb-1.5 text-sm font-semibold text-bg">
               <Icon name="offline" size={18} className="shrink-0" /> {t.reconnecting}
@@ -214,6 +217,10 @@ function Ordering({ data }: { data: Data }) {
           ) : (
             !problem && orders.length > 0 && <StatusStrip order={orders[0]} onClick={showOrders} />
           )}
+          <div className="flex min-h-13 items-stretch gap-2">
+          {assistant !== "off" && cart.cart.item_count === 0 && (
+            <p className="min-w-0 flex-1 self-center text-sm text-muted">{t.askWhy}</p>
+          )}
           {/* Gone when the owner has switched it off; still there, with an explanation, when
               it is only down for now. */}
           {assistant !== "off" && (
@@ -223,7 +230,7 @@ function Ordering({ data }: { data: Data }) {
                 refreshAssistant();
                 setPanel("chat");
               }}
-              className="inline-flex min-h-13 items-center gap-2 self-start rounded-full bg-ink px-5 font-semibold text-bg shadow-card transition-transform duration-150 active:scale-[0.97]"
+              className="inline-flex min-h-13 shrink-0 items-center gap-2 rounded-lg border border-leaf bg-leaf-soft px-5 font-semibold text-ink transition-[scale,filter] duration-150 hover:brightness-95 active:scale-[0.97]"
             >
               <Icon name="chat" size={22} />
               <span className="optical">{t.askAssistant}</span>
@@ -234,21 +241,23 @@ function Ordering({ data }: { data: Data }) {
               <m.button
                 type="button"
                 onClick={() => setPanel("cart")}
-                initial={{ y: 80, opacity: 0 }}
+                initial={{ y: 24, opacity: 0 }}
                 animate={{ y: 0, opacity: 1 }}
-                exit={{ y: 80, opacity: 0 }}
+                exit={{ opacity: 0 }}
                 transition={{ type: "spring", stiffness: 420, damping: 34 }}
-                className="flex min-h-15 items-center justify-between gap-3 rounded-lg bg-leaf px-5 text-on-leaf shadow-card"
+                className="flex min-h-13 min-w-0 flex-1 items-center justify-between gap-3 rounded-lg bg-leaf px-4 text-on-leaf hover:brightness-110 md:ml-auto md:max-w-md"
               >
-                <span className="optical text-left font-semibold">
+                <span className="optical min-w-0 text-left leading-tight font-semibold">
                   {t.viewOrder}, <span className="font-normal">{t.itemsN(cart.cart.item_count)}</span>
                 </span>
                 <Amount paise={cart.cart.totals.total_paise} className="display optical text-lg" />
               </m.button>
             )}
           </AnimatePresence>
+          </div>
         </div>
       </div>
+      )}
 
       <Sheet open={panel === "cart"} onClose={() => setPanel(null)} title={t.yourOrder}>
         {panel === "cart" && (
