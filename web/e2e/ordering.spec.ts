@@ -154,12 +154,12 @@ test("a dish that runs out after it was added is named, and the rest can still b
   await tablet.goto("/staff/menu");
   await tablet.getByRole("switch", { name: "Kulfi: in stock" }).click();
   await expect(tablet.getByRole("switch", { name: "Kulfi: in stock" })).not.toBeChecked();
-  await phone.waitForTimeout(600);
-  await phone.unrouteAll();
 
   await phone.getByRole("button", { name: /^Send order/ }).click();
   const cart = phone.getByRole("dialog");
   await expect(cart.getByRole("alert")).toContainText("Some dishes ran out");
+  // Only now: the app repeats what was blocked, and would find out before the tap.
+  await phone.unrouteAll();
   await expect(cart.getByRole("alert")).toContainText("Kulfi");
   await cart.getByRole("button", { name: "Remove: Kulfi" }).click();
   await cart.getByRole("button", { name: /^Send order/ }).click();

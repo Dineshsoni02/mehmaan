@@ -75,7 +75,11 @@ export class CartStore {
 
   async refresh() {
     await this.sending;
-    this.set({ cart: await api("/api/diner/cart", { schema: Cart }) });
+    const cart = await api("/api/diner/cart", { schema: Cart });
+    const now = this.snapshot.cart;
+    // An answer that was overtaken by a change is older than what is on the screen.
+    if (cart.id === now.id && cart.version < now.version) return;
+    this.set({ cart });
   }
 }
 
