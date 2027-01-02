@@ -98,6 +98,24 @@ async def test_staff_login_failures_look_the_same_and_cookies_are_protected(
     assert rest.sql("SELECT action FROM audit_log") == [("staff.login",)]
 
 
+async def test_the_restaurant_can_be_typed_as_a_name(rest: Restaurant, settings: Settings) -> None:
+    """ "Imli Lantern" means imli-lantern, and other spellings give no extra guesses."""
+    async with serve(settings.model_copy(update={"rate_login_user_per_min": 3})) as url:
+        rest.base_url = url
+        client = rest.browser()
+        typed = f" {rest.slug.upper().replace('-', '  ')} "
+        codes = []
+        for restaurant, password in (
+            (typed, PASSWORD),
+            (rest.slug, "x"),
+            (typed, "x"),
+            (typed, "x"),
+        ):
+            body = {"restaurant": restaurant, "username": "owner", "password": password}
+            codes.append((await client.post("/api/staff/login", json=body)).status_code)
+        assert codes == [200, 401, 401, 429]
+
+
 async def test_cookies_are_secure_unless_turned_off(rest: Restaurant, settings: Settings) -> None:
     async with serve(settings.model_copy(update={"cookie_secure": True})) as url:
         rest.base_url = url

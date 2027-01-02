@@ -2,7 +2,7 @@
 SHELL := /bin/bash
 API := cd backend && uv run --env-file ../.env
 
-.PHONY: help setup dev stop check lint types test test-api test-web shots demo search-model eval-search eval-model backup restore mutations load links audit secrets reset-db
+.PHONY: help setup dev stop check lint types test test-api test-web shots demo search-model eval-search eval-model backup restore mutations load show-login links audit secrets reset-db
 
 help: ## Show this list
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | sed -E 's/:.*## /\t/' | expand -t 14
@@ -74,6 +74,12 @@ load: ## A short burst against the whole app, on a database of its own
 	docker compose up -d --wait db
 	cd web && NEXT_DIST_DIR=.next-e2e npx next build >/dev/null
 	$(API) python tests/load.py
+
+show-login: ## Print how to sign in as staff or owner (local demo only)
+	@. ./.env; echo "Open        http://localhost:$$WEB_PORT/staff/login"; \
+	echo "Restaurant  imli-lantern"; \
+	echo "Owner       owner  $$SEED_OWNER_PASSWORD"; \
+	echo "Staff       staff  $$SEED_STAFF_PASSWORD"
 
 links: ## Print the table links of the demo restaurant
 	@$(API) python -m app.cli links

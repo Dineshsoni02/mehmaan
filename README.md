@@ -42,7 +42,7 @@ make stop     # stops the database container; the data stays
 
 **To book a table:** as owner, turn on "Take bookings online" under More, Settings. Then open <http://localhost:3010/book/imli-lantern>. Staff confirm under "Bookings".
 
-**As staff:** open <http://localhost:3010/staff/login>.
+**As staff:** open <http://localhost:3010/staff/login>, with `localhost` and not `127.0.0.1`. `make show-login` prints these values.
 
 | Field | Value |
 |---|---|

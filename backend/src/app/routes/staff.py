@@ -88,14 +88,14 @@ async def login(
     limiter: LimiterDep,
 ) -> MeOut:
     limiter.check(f"login-ip:{client_ip(request)}", settings.rate_login_ip_per_min)
-    limiter.check(
-        f"login-user:{body.restaurant.lower()}:{body.username}", settings.rate_login_user_per_min
-    )
+    # People type the name on the door, "Imli Lantern", as readily as the code "imli-lantern".
+    slug = "-".join(body.restaurant.lower().split())
+    limiter.check(f"login-user:{slug}:{body.username}", settings.rate_login_user_per_min)
     # One message for every kind of failure: it must not say which part was wrong.
     failed = AppError(401, "login_failed", "That sign-in did not work.")
     async with db.no_tenant_tx() as s:
         tenant_id = await s.scalar(
-            select(TenantDirectory.tenant_id).where(TenantDirectory.slug == body.restaurant.lower())
+            select(TenantDirectory.tenant_id).where(TenantDirectory.slug == slug)
         )
     if tenant_id is None:
         await verify_password(None, body.password)
