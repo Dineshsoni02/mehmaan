@@ -92,6 +92,24 @@ export const en = {
   allergenNotice:
     "If you have an allergy, always confirm with staff. Dishes share a kitchen and recipes change.",
 
+  // The start page of the local demo
+  demoTitle: "Try the whole restaurant",
+  demoNote: "A demo with a made-up restaurant. Be the guest and the staff at the same time, and watch both sides change.",
+  demoGuest: "I am a guest",
+  demoGuestText: "Open the menu of a table, order, and follow your order live.",
+  demoPickTable: "Your table",
+  demoOpenMenu: "Open the menu",
+  demoScan: "Or scan this with your phone",
+  demoScanSame: "The phone must be on the same Wi-Fi as this computer.",
+  demoNoPhones: "This address works on this computer only. To use real phones, start the app with: make prototype",
+  demoStaff: "I work here",
+  demoStaffText: "Accept orders, answer requests and edit the menu. Opens in a new tab.",
+  demoAs: { owner: "Sign in as the owner", staff: "Sign in as staff" } as Record<"owner" | "staff", string>,
+  demoBook: "Book a table",
+  demoNoAssistant: "The AI assistant is off, because no API key is set.",
+  demoFill: "Demo: fill in the details of",
+  demoRole: { owner: "Owner", staff: "Staff" } as Record<"owner" | "staff", string>,
+
   // Staff
   staffTitle: "Staff sign-in",
   restaurantCode: "Restaurant code",
@@ -685,6 +703,24 @@ export const hi: Strings = {
   allergensNone: "रेस्टोरेंट ने इस पकवान में सूची का कोई एलर्जन दर्ज नहीं किया है।",
   allergenNotice:
     "एलर्जी हो तो हमेशा स्टाफ़ से पक्का करें। सब कुछ एक ही रसोई में बनता है और रेसिपी बदल सकती है।",
+
+  // The start page of the local demo
+  demoTitle: "पूरा रेस्टोरेंट आज़माएँ",
+  demoNote: "यह एक काल्पनिक रेस्टोरेंट का डेमो है। एक साथ मेहमान और स्टाफ़ बनें, और दोनों तरफ़ बदलाव देखें।",
+  demoGuest: "मैं मेहमान हूँ",
+  demoGuestText: "टेबल का मेन्यू खोलें, ऑर्डर करें और उसे लाइव देखें।",
+  demoPickTable: "आपकी टेबल",
+  demoOpenMenu: "मेन्यू खोलें",
+  demoScan: "या इसे अपने फ़ोन से स्कैन करें",
+  demoScanSame: "फ़ोन उसी वाई-फ़ाई पर होना चाहिए जिस पर यह कंप्यूटर है।",
+  demoNoPhones: "यह पता सिर्फ़ इसी कंप्यूटर पर चलता है। असली फ़ोन के लिए ऐप को इससे शुरू करें: make prototype",
+  demoStaff: "मैं यहाँ काम करता/करती हूँ",
+  demoStaffText: "ऑर्डर स्वीकार करें, अनुरोधों का जवाब दें और मेन्यू बदलें। नए टैब में खुलता है।",
+  demoAs: { owner: "मालिक के रूप में साइन इन करें", staff: "स्टाफ़ के रूप में साइन इन करें" } as Record<"owner" | "staff", string>,
+  demoBook: "टेबल बुक करें",
+  demoNoAssistant: "AI सहायक बंद है, क्योंकि कोई API key नहीं है।",
+  demoFill: "डेमो: इनकी जानकारी भरें",
+  demoRole: { owner: "मालिक", staff: "स्टाफ़" } as Record<"owner" | "staff", string>,
 
   staffTitle: "स्टाफ़ साइन इन",
   restaurantCode: "रेस्टोरेंट कोड",

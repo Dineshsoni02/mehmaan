@@ -32,6 +32,7 @@ Kind is the letter in STRIDE: **S**poofing, **T**ampering, **R**epudiation, **I*
 | R | Claiming a guest had agreed | Each yes and no is a row that is never changed, with time, wording and language | M-CRM-01 |
 | T | A guest's name that is a formula in the exported list | Such cells are written as text | `test_customers.py` |
 | I | Secrets in git | `.env` is ignored, gitleaks before commit and in CI | X-SEC-05 |
+| I | The demo's passwords on the internet | Refused on a public address; off by default | `test_demo.py` |
 
 ## Known gaps
 

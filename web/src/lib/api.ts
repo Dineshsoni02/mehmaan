@@ -1,3 +1,4 @@
+import { newId } from "./browser";
 import type { z } from "zod";
 
 /** An answer from the API that the screen should explain. `code` maps to a text. */
@@ -29,7 +30,7 @@ const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 export async function api<T = unknown>(path: string, options: Options<T> = {}): Promise<T> {
   const method = options.method ?? (options.body === undefined ? "GET" : "POST");
   const headers: Record<string, string> = { "X-Requested-With": "mehmaan" };
-  if (method !== "GET") headers["Idempotency-Key"] = options.key ?? crypto.randomUUID();
+  if (method !== "GET") headers["Idempotency-Key"] = options.key ?? newId();
   if (options.body !== undefined) headers["Content-Type"] = "application/json";
 
   for (let attempt = 0; ; attempt++) {

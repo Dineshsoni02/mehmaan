@@ -1,5 +1,6 @@
 "use client";
 
+import { newId } from "@/lib/browser";
 import { useState } from "react";
 import { z } from "zod";
 import { Blank, Button, Field, inputClass, Notice, Sheet, useToast } from "@/components/ui";
@@ -129,7 +130,7 @@ function OfferForm({ offer, categories, onSaved }: { offer: Offer | null; catego
   const [invalid, setInvalid] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
-  const [key, setKey] = useState(() => crypto.randomUUID());
+  const [key, setKey] = useState(() => newId());
   const [start] = useState(() => (offer ? Date.parse(offer.starts_at) : Date.now()));
   const [end] = useState(() => (offer ? Date.parse(offer.ends_at) : Date.now() + 30 * 86_400_000));
 
@@ -169,7 +170,7 @@ function OfferForm({ offer, categories, onSaved }: { offer: Offer | null; catego
       onSaved();
     } catch (e) {
       setError(e);
-      setKey(crypto.randomUUID());
+      setKey(newId());
       setBusy(false);
     }
   }

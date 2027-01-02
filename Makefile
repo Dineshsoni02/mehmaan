@@ -2,7 +2,7 @@
 SHELL := /bin/bash
 API := cd backend && uv run --env-file ../.env
 
-.PHONY: help setup dev stop check lint types test test-api test-web shots demo search-model eval-search eval-model backup restore mutations load show-login links audit secrets reset-db
+.PHONY: help setup dev prototype stop check lint types test test-api test-web shots demo search-model eval-search eval-model backup restore mutations load show-login links audit secrets reset-db
 
 help: ## Show this list
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | sed -E 's/:.*## /\t/' | expand -t 14
@@ -19,6 +19,9 @@ setup: ## Install everything, create .env, prepare and seed the database
 
 dev: ## Start database, API, worker and web; Ctrl+C stops the apps
 	./scripts/dev.sh
+
+prototype: ## The whole app with sample data, also for phones on the same Wi-Fi
+	PROTOTYPE=1 ./scripts/dev.sh
 
 stop: ## Stop the database container (data is kept)
 	docker compose stop

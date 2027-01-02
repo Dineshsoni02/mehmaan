@@ -29,6 +29,7 @@ from app.routes import (
     bookings,
     chat,
     customers,
+    demo,
     diner,
     guest,
     offers,
@@ -94,6 +95,8 @@ def create_app(settings: Settings | None = None, brain: Brain | None = None) -> 
     app.include_router(guest.router)
     app.include_router(customers.router)
     app.include_router(reports.router)
+    if settings.demo_mode:  # otherwise these addresses do not exist
+        app.include_router(demo.router)
 
     @app.exception_handler(AppError)
     async def app_error(_: Request, exc: AppError) -> JSONResponse:

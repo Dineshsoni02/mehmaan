@@ -1,5 +1,6 @@
 "use client";
 
+import { newId } from "@/lib/browser";
 import { AnimatePresence } from "motion/react";
 import * as m from "motion/react-m";
 import Link from "next/link";
@@ -157,7 +158,7 @@ export function LiveBoardProvider({ children }: { children: ReactNode }) {
           headers: {
             "Content-Type": "application/json",
             "X-Requested-With": "mehmaan",
-            "Idempotency-Key": crypto.randomUUID(),
+            "Idempotency-Key": newId(),
           },
           body: JSON.stringify({ to: step.to, reason: null }),
         }).catch(() => {});

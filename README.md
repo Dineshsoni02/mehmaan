@@ -33,22 +33,22 @@ It runs on macOS or Linux. On Windows only through WSL2, which was **not tested*
 You need Docker, [uv](https://docs.astral.sh/uv/), Node.js 24 or newer, and Python 3. Everything listens on 127.0.0.1 only.
 
 ```bash
-make setup    # once: installs, writes .env, creates and fills the database
-make dev      # starts everything: http://localhost:3010   (Ctrl+C stops the apps)
-make stop     # stops the database container; the data stays
+make setup        # once: installs, writes .env, creates and fills the database
+make prototype    # the whole app with sample data, also for phones on the same Wi-Fi
 ```
 
-**As a diner:** `make links` prints one link per table. Open one, as if you had scanned the code.
+Open <http://localhost:3010>. The start page opens the menu of a table as a guest, shows a code to scan with a real phone, and signs you in as the owner or as staff with the details filled in. `Ctrl+C` stops it.
 
-**To book a table:** as owner, turn on "Take bookings online" under More, Settings. Then open <http://localhost:3010/book/imli-lantern>. Staff confirm under "Bookings".
+While `make prototype` runs, everyone on the same Wi-Fi can open the demo and its made-up accounts. Use `make dev` to keep it on this computer.
 
-**As staff:** open <http://localhost:3010/staff/login>, with `localhost` and not `127.0.0.1`. `make show-login` prints these values.
+```bash
+make dev          # for working on the code: reloads by itself, this computer only
+make stop         # stops the database container; the data stays
+make links        # one link per table
+make show-login   # the demo sign-in
+```
 
-| Field | Value |
-|---|---|
-| Restaurant code | `imli-lantern` |
-| Username | `owner` or `staff` |
-| Password | `SEED_OWNER_PASSWORD` or `SEED_STAFF_PASSWORD` in your `.env` |
+The start page exists only with `DEMO_MODE`, which these two commands turn on. The app refuses to start with it on a public address.
 
 Use two browsers, or one normal and one private window, to see both sides at once. Tap "Start shift" on the staff screen: browsers keep the bell silent until someone touches the page.
 

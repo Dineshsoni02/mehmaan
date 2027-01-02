@@ -1,5 +1,6 @@
 "use client";
 
+import { newId } from "@/lib/browser";
 import * as m from "motion/react-m";
 import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -81,7 +82,7 @@ export function ChatPanel({
   async function send(text: string) {
     const clean = text.trim();
     if (!clean || sending || !on) return;
-    const message = { text: clean, key: crypto.randomUUID() };
+    const message = { text: clean, key: newId() };
     setSending(message);
     setDraft("");
     try {

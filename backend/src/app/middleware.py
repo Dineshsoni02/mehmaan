@@ -82,7 +82,7 @@ class Edge:
         # Cookies are SameSite=Lax. On top of that, every changing request must carry our
         # own Origin and a header that a cross-site form cannot set.
         if request.method not in SAFE_METHODS and (
-            request.headers.get("origin") != self.settings.web_origin
+            request.headers.get("origin") not in self.settings.origins
             or request.headers.get("x-requested-with") != "mehmaan"
         ):
             return error_response(AppError(403, "cross_site", "Request refused."))

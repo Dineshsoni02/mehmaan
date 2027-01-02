@@ -1,5 +1,6 @@
 "use client";
 
+import { copyText } from "@/lib/browser";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { z } from "zod";
@@ -196,7 +197,7 @@ function CodePanel({ table, onChange }: { table: DiningTable; onChange: (table: 
       <div className="grid grid-cols-2 gap-2">
         <Button
           onClick={async () => {
-            await navigator.clipboard.writeText(table.link);
+            await copyText(table.link);
             toast(t.copied);
           }}
         >

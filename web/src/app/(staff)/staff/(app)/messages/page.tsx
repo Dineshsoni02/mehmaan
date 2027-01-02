@@ -1,5 +1,6 @@
 "use client";
 
+import { copyText } from "@/lib/browser";
 import { useState } from "react";
 import { z } from "zod";
 import { Icon } from "@/components/icons";
@@ -87,7 +88,7 @@ function DraftCard({ draft, recipients, onGone }: { draft: Draft; recipients: nu
   }
 
   async function copy(text: string) {
-    await navigator.clipboard.writeText(text);
+    await copyText(text);
     toast(t.copied);
   }
 

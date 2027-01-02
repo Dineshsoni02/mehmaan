@@ -70,6 +70,19 @@ export const Me = z.object({
   session_expires_at: z.string(),
 });
 
+/** The start page of the local demo. */
+export const Demo = z.object({
+  slug: z.string(),
+  restaurant_en: z.string(),
+  restaurant_hi: z.string(),
+  address: z.url(),
+  phones: z.boolean(),
+  bookings: z.boolean(),
+  assistant: z.boolean(),
+  tables: z.array(z.object({ label: z.string(), path: z.string().startsWith("/t/") })),
+  accounts: z.array(z.object({ role: z.enum(["owner", "staff"]), username: z.string(), password: z.string() })),
+});
+
 export const DiningTable = z.object({
   id: z.uuid(),
   label: z.string(),
@@ -344,6 +357,7 @@ export type Policy = z.infer<typeof Policy>;
 export type Ticket = z.infer<typeof Ticket>;
 export type Visit = z.infer<typeof Visit>;
 export type Me = z.infer<typeof Me>;
+export type Demo = z.infer<typeof Demo>;
 export type DiningTable = z.infer<typeof DiningTable>;
 export type Cart = z.infer<typeof Cart>;
 export type CartLine = z.infer<typeof CartLine>;

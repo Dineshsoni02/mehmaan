@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from decimal import Decimal
 from functools import lru_cache
-from ipaddress import IPv4Network, IPv6Network, ip_network
+from ipaddress import IPv4Network, IPv6Network, ip_address, ip_network
+from urllib.parse import urlsplit
 
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -25,6 +26,14 @@ class Settings(BaseSettings):
     # The address people open. Used in QR links and as the only accepted Origin.
     web_origin: str = Field(pattern=r"^https?://[^/]+$")
     cookie_secure: bool = True
+
+    # Shows a start page with table links and the sign-in of the demo accounts, to everybody.
+    # Only for a made-up restaurant on this computer or this Wi-Fi: see `_demo_stays_here`.
+    demo_mode: bool = False
+    demo_restaurant: str = "imli-lantern"
+    seed_owner_password: SecretStr | None = None
+    seed_staff_password: SecretStr | None = None
+
     # Addresses or networks (comma separated) of our own proxies. Only a request that
     # comes straight from one of them may say who the client is, in `client_ip_header`.
     # Empty: the header is ignored and the address of the connection counts.
@@ -97,6 +106,24 @@ class Settings(BaseSettings):
             raise ValueError(f"no price for {sorted(missing)}, so the spending cap cannot work")
         return self
 
+    @model_validator(mode="after")
+    def _demo_stays_here(self) -> Settings:
+        """The demo shows passwords, so it must be impossible to put it online by mistake."""
+        if self.demo_mode and not _is_local(urlsplit(self.web_origin).hostname or ""):
+            raise ValueError("DEMO_MODE shows passwords and is refused on a public address")
+        return self
+
+    @property
+    def origins(self) -> frozenset[str]:
+        """Addresses whose pages may change something. In the demo also this computer's own
+        names, so that the laptop can use localhost while phones use the Wi-Fi address."""
+        if not self.demo_mode:
+            return frozenset({self.web_origin})
+        port = urlsplit(self.web_origin).port
+        end = f":{port}" if port else ""
+        here = {f"http://localhost{end}", f"http://127.0.0.1{end}"}
+        return frozenset({self.web_origin} | here)
+
     @property
     def proxies(self) -> tuple[IPv4Network | IPv6Network, ...]:
         return tuple(ip_network(p.strip()) for p in self.trusted_proxies.split(",") if p.strip())
@@ -135,6 +162,16 @@ class MigrationSettings(BaseSettings):
     model_config = SettingsConfigDict(env_file=None, extra="ignore")
 
     owner_database_url: SecretStr
+
+
+def _is_local(host: str) -> bool:
+    if host == "localhost":
+        return True
+    try:
+        address = ip_address(host)
+    except ValueError:
+        return False  # a name can point anywhere
+    return address.is_loopback or address.is_private
 
 
 @lru_cache

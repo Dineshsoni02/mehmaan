@@ -1,5 +1,6 @@
 "use client";
 
+import { newId } from "@/lib/browser";
 import { useState } from "react";
 import { Button, Field, inputClass, Notice } from "@/components/ui";
 import { api } from "@/lib/api";
@@ -25,7 +26,7 @@ export function DishForm({
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   // One key per open form: pressing Save again after a timeout cannot add a second dish.
-  const [key, setKey] = useState(() => crypto.randomUUID());
+  const [key, setKey] = useState(() => newId());
 
   async function submit(form: FormData) {
     const price = parseRupees(String(form.get("price")));
@@ -58,7 +59,7 @@ export function DishForm({
       onSaved(saved);
     } catch (e) {
       setError(e);
-      setKey(crypto.randomUUID());
+      setKey(newId());
       setBusy(false);
     }
   }

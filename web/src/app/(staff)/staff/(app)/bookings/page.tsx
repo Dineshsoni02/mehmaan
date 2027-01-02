@@ -1,5 +1,6 @@
 "use client";
 
+import { copyText } from "@/lib/browser";
 import { useEffect, useState } from "react";
 import { z } from "zod";
 import { Icon } from "@/components/icons";
@@ -61,7 +62,7 @@ export default function BookingsPage() {
 
   async function share() {
     try {
-      await navigator.clipboard.writeText(new URL(`/book/${me.slug}`, location.href).href);
+      await copyText(new URL(`/book/${me.slug}`, location.href).href);
       toast(t.copied);
     } catch {
       toast(t.errors.unavailable, "alert");
