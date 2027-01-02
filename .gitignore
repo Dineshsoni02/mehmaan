@@ -21,3 +21,5 @@ backups/
 web/.demo/
 # Written by `next dev`
 web/AGENTS.md
+# The API key from the start page, encrypted
+.demo-key

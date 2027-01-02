@@ -33,9 +33,11 @@ Kind is the letter in STRIDE: **S**poofing, **T**ampering, **R**epudiation, **I*
 | T | A guest's name that is a formula in the exported list | Such cells are written as text | `test_customers.py` |
 | I | Secrets in git | `.env` is ignored, gitleaks before commit and in CI | X-SEC-05 |
 | I | The demo's passwords on the internet | Refused on a public address; off by default | `test_demo.py` |
+| I | The API key typed on the demo's start page | Accepted from localhost only, encrypted in a file for this user, never returned or logged | `test_gemini.py` |
 
 ## Known gaps
 
+- **The demo's key form has no sign-in.** Someone on the same Wi-Fi who fakes a header could replace or remove the key, but not read it.
 - `X-Forwarded-For` is ignored unless the request comes from `TRUSTED_PROXIES`. Without that setting all visitors count as one address, which the loose limit per address allows for.
 - Anyone who scans a table's code during a visit sees that table's orders.
 - Rate limits are per API process.

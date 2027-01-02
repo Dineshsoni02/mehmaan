@@ -78,7 +78,8 @@ export const Demo = z.object({
   address: z.url(),
   phones: z.boolean(),
   bookings: z.boolean(),
-  assistant: z.boolean(),
+  assistant: z.string().nullable(),
+  own_key: z.boolean(),
   tables: z.array(z.object({ label: z.string(), path: z.string().startsWith("/t/") })),
   accounts: z.array(z.object({ role: z.enum(["owner", "staff"]), username: z.string(), password: z.string() })),
 });

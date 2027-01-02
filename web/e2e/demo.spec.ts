@@ -38,3 +38,27 @@ test("the demo start page: guest and staff, with one tap each", async ({ browser
   await tablet.getByRole("button", { name: "Copy link" }).click();
   await expect(tablet.getByText("Copied")).toBeVisible();
 });
+
+test("the demo start page takes an API key and never keeps it in the browser", async ({ browser }) => {
+  const page = await device(browser, TABLET);
+  const key = "not-a-real-key-0123456789";
+  // The server side has its own tests. Here a real call would change the model of every test.
+  const sent: string[] = [];
+  await page.route("**/api/demo/key", async (route) => {
+    sent.push(route.request().postData() ?? "");
+    if (sent.length === 1) await route.fulfill({ status: 422, json: { code: "key_refused" } });
+    else await route.fulfill({ status: 204 });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Change the key" }).click();
+  const field = page.getByLabel("API key", { exact: true });
+  await expect(field).toHaveAttribute("type", "password");
+  await field.fill(`  ${key} `);
+  await page.getByRole("button", { name: "Check and save" }).click();
+  await expect(page.getByText("The provider does not accept this key.")).toBeVisible();
+  await page.getByRole("button", { name: "Check and save" }).click();
+  await expect(field).toBeHidden();
+  expect(sent).toEqual([JSON.stringify({ key }), JSON.stringify({ key })]);
+  const kept = await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }, document.cookie]));
+  expect(kept).not.toContain(key);
+});

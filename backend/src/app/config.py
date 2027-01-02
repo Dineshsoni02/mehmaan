@@ -33,6 +33,8 @@ class Settings(BaseSettings):
     demo_restaurant: str = "imli-lantern"
     seed_owner_password: SecretStr | None = None
     seed_staff_password: SecretStr | None = None
+    # Keeps the API key that was typed on the start page, encrypted. Empty: until the restart.
+    demo_key_file: str = ""
 
     # Addresses or networks (comma separated) of our own proxies. Only a request that
     # comes straight from one of them may say who the client is, in `client_ip_header`.
@@ -57,15 +59,24 @@ class Settings(BaseSettings):
     retain_customers_days: int = Field(default=365, ge=30, le=1095)
 
     # --- Assistant. Without a key it is off and everything else works. ---
+    # One of the two is enough. With both, Anthropic's is used.
     anthropic_api_key: SecretStr | None = None
+    gemini_api_key: SecretStr | None = None
+    anthropic_base_url: str = "https://api.anthropic.com"
+    gemini_base_url: str = "https://generativelanguage.googleapis.com"
     ai_enabled: bool = True  # the operator's kill switch, for every restaurant
     ai_agent_model: str = "claude-sonnet-5-6"
     ai_router_model: str = "claude-haiku-5-5"
+    gemini_agent_model: str = "gemini-3.8-flash"
+    gemini_router_model: str = "gemini-3.5-flash-lite"
     # US dollars per million tokens: input, output. Used for the cap, so it must be right;
-    # a model that is not listed here is refused at the start. Checked 2026-12-10.
+    # a model that is not listed here is refused at the start. Checked 2026-12-10, and
+    # Gemini 2027-01-02. Its free tier is counted as if it were paid.
     ai_prices: dict[str, tuple[Decimal, Decimal]] = {
         "claude-sonnet-5-6": (Decimal("2.00"), Decimal("10.00")),
         "claude-haiku-5-5": (Decimal("0.10"), Decimal("0.50")),
+        "gemini-3.8-flash": (Decimal("1.50"), Decimal("7.50")),
+        "gemini-3.5-flash-lite": (Decimal("0.30"), Decimal("2.50")),
     }
     ai_daily_cap_cents: int = Field(default=100, ge=0)  # per restaurant and UTC day
     ai_call_timeout_s: float = Field(default=20, gt=0)
@@ -95,14 +106,16 @@ class Settings(BaseSettings):
     rate_booking_ip_per_min: int = Field(default=6, ge=1)
     rate_booking_read_ip_per_min: int = Field(default=120, ge=1)
 
-    @field_validator("anthropic_api_key")
+    @field_validator("anthropic_api_key", "gemini_api_key")
     @classmethod
     def _empty_is_none(cls, value: SecretStr | None) -> SecretStr | None:
         return value if value and value.get_secret_value().strip() else None
 
     @model_validator(mode="after")
     def _prices_known(self) -> Settings:
-        if missing := {self.ai_agent_model, self.ai_router_model} - set(self.ai_prices):
+        used = {self.ai_agent_model, self.ai_router_model}
+        used |= {self.gemini_agent_model, self.gemini_router_model}
+        if missing := used - set(self.ai_prices):
             raise ValueError(f"no price for {sorted(missing)}, so the spending cap cannot work")
         return self
 

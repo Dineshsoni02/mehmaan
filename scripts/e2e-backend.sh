@@ -12,7 +12,7 @@ export RATE_IP_PER_MIN=100000 RATE_LOGIN_IP_PER_MIN=1000 RATE_SCAN_IP_PER_MIN=10
 export DEMO_MODE=true
 OWNER_DATABASE_URL="${OWNER_DATABASE_URL%/*}/mehmaan_test_e2e" uv run --quiet python -m app.cli seed
 # No key is used here, even if .env has one, and no search model is needed.
-export ANTHROPIC_API_KEY= SEARCH_MODEL_DIR=
+export ANTHROPIC_API_KEY= GEMINI_API_KEY= DEMO_KEY_FILE= SEARCH_MODEL_DIR=
 
 # uv passes signals on, and both stop when this script is stopped.
 uv run --quiet python -m app.worker & worker=$!

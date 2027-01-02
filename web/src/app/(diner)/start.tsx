@@ -4,6 +4,7 @@ import { useState } from "react";
 import { LanguageButton, ThemeButton } from "@/components/ui";
 import { useLang } from "@/lib/i18n";
 import type { Demo } from "@/lib/schemas";
+import { AssistantKey } from "./assistant-key";
 
 const link =
   "optical inline-flex min-h-14 items-center justify-center rounded-md px-5 text-center text-lg font-semibold transition-transform duration-150 active:scale-[0.97]";
@@ -90,7 +91,7 @@ export function Start({ demo }: { demo: Demo }) {
           </div>
         </section>
       </div>
-      {!demo.assistant && <p className="mt-5 text-sm text-muted">{t.demoNoAssistant}</p>}
+      <AssistantKey demo={demo} />
     </main>
   );
 }

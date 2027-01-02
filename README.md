@@ -69,7 +69,12 @@ The tests use a real Postgres with their own databases, and a real browser. They
 
 ## The assistant (optional)
 
-Without a key it is off and its button is hidden. To turn it on, put `ANTHROPIC_API_KEY` in `.env` and start again. Each restaurant can spend at most 1 US dollar per day (`AI_DAILY_CAP_CENTS`).
+Without a key it is off and its button is hidden. It works with a key from Google Gemini or Anthropic. There are two ways to add one:
+
+- **On the start page:** open <http://localhost:3010> on the computer itself and click "Add an API key". The key is checked, stored encrypted in `.demo-key` (not in git) and never shown again. It works at once.
+- **In `.env`:** set `GEMINI_API_KEY` or `ANTHROPIC_API_KEY` and start again.
+
+Each restaurant can spend at most 1 US dollar per day (`AI_DAILY_CAP_CENTS`), at the prices in `config.py`. With a free Gemini key Google may use the chats to improve its products, so use it for the demo only. How well either model answers has not been measured.
 
 ```bash
 make search-model   # 135 MB: lets it find dishes by meaning, on your machine

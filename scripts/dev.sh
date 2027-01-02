@@ -12,6 +12,7 @@ set -a; . ./.env; set +a
 
 # The start page with table links and demo sign-in. The API refuses it on a public address.
 export DEMO_MODE="${DEMO_MODE:-true}"
+export DEMO_KEY_FILE="$PWD/.demo-key"
 listen=127.0.0.1
 if [ "${PROTOTYPE:-}" = 1 ]; then
   address="${LAN_ADDRESS:-$(python3 scripts/lan_address.py)}"

@@ -1,7 +1,7 @@
 """The one door to a language model. Everything else sees only `Brain`.
 
-`ClaudeBrain` is the real one. Tests use a scripted one that lives with the tests, so the
-app itself has no way to run on a fake.
+`ClaudeBrain` and `GeminiBrain` are the real ones; the key decides which. Tests use a
+scripted one that lives with the tests, so the app itself has no way to run on a fake.
 """
 
 from __future__ import annotations
@@ -12,13 +12,18 @@ from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol
 
 import anthropic
+import httpx
+import httpx2
+from google.genai.errors import APIError
 from langchain_anthropic import ChatAnthropic
 from langchain_core.language_models import LanguageModelInput
 from langchain_core.messages import AIMessage, AnyMessage, SystemMessage
 from langchain_core.runnables import Runnable
 from langchain_core.tools import BaseTool
 from langchain_core.utils.function_calling import convert_to_openai_tool
-from pydantic import BaseModel
+from langchain_google_genai import ChatGoogleGenerativeAI
+from langchain_google_genai.chat_models import ChatGoogleGenerativeAIError
+from pydantic import BaseModel, SecretStr
 
 from app.config import Settings
 
@@ -146,3 +151,134 @@ class ClaudeBrain:
             output_tokens=usage.get("output_tokens", 0),
             cut_short=None if stop in ("end_turn", "tool_use", "stop_sequence") else str(stop),
         )
+
+
+# Why Gemini stops when its own rules forbid an answer.
+BLOCKED = {"SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII", "RECITATION"}
+
+
+class GeminiBrain:
+    """Google's Gemini API through LangChain.
+
+    A tool call comes with a signature that must go back unchanged while a tool loop runs,
+    or the next call is refused. LangChain keeps it in `additional_kwargs`.
+    """
+
+    def __init__(self, settings: Settings) -> None:
+        if settings.gemini_api_key is None:
+            raise ValueError("no API key")
+        self._models = {
+            "router": settings.gemini_router_model,
+            "agent": settings.gemini_agent_model,
+        }
+        self._chat = {
+            role: ChatGoogleGenerativeAI(
+                model=model,
+                api_key=settings.gemini_api_key,
+                base_url=settings.gemini_base_url,
+                use_interactions_api=False,  # a newer API, with other messages
+                vertexai=False,  # never another Google service because of the environment
+                max_output_tokens=settings.ai_max_output_tokens,
+                timeout=settings.ai_call_timeout_s,
+                max_retries=1,  # one try: `Guard` retries. 0 would mean Google's default of 5.
+                thinking_level="low",
+            )
+            for role, model in self._models.items()
+        }
+
+    def model_for(self, role: Role) -> str:
+        return self._models[role]
+
+    async def ask(self, ask: Ask, on_text: OnText | None = None) -> Reply:
+        model: Runnable[LanguageModelInput, AIMessage] = self._chat[ask.role]
+        if ask.tools:
+            model = self._chat[ask.role].bind_tools(ask.tools)
+        elif ask.schema:
+            model = self._chat[ask.role].bind(
+                response_mime_type="application/json",
+                response_json_schema=ask.schema.model_json_schema(),
+            )
+        whole: Any = None
+        try:
+            async for chunk in model.astream([SystemMessage(ask.system), *ask.messages]):
+                whole = chunk if whole is None else whole + chunk
+                if on_text and (text := chunk.text):
+                    await on_text(text)
+        except (APIError, ChatGoogleGenerativeAIError) as exc:
+            # LangChain wraps some of Google's errors; the status is in the original.
+            cause = exc if isinstance(exc, APIError) else exc.__cause__
+            if not isinstance(cause, APIError):
+                raise ModelError("provider", again=False) from exc
+            busy = cause.code in (408, 409, 429) or cause.code >= 500
+            raise ModelError(f"http_{cause.code}", again=busy) from exc
+        except httpx2.TimeoutException as exc:
+            raise ModelError("timeout", again=True) from exc
+        except httpx2.TransportError as exc:
+            raise ModelError("connection", again=True) from exc
+        if whole is None:
+            raise ModelError("empty", again=True)
+        usage = whole.usage_metadata or {}
+        stop = str(whole.response_metadata.get("finish_reason") or "BLOCKLIST").upper()
+        early = "refusal" if stop in BLOCKED else stop.lower()
+        return Reply(
+            message=AIMessage(
+                content=whole.content,
+                tool_calls=whole.tool_calls,
+                invalid_tool_calls=whole.invalid_tool_calls,
+                additional_kwargs=whole.additional_kwargs,
+                id=whole.id,
+            ),
+            model=self.model_for(ask.role),
+            input_tokens=usage.get("input_tokens") or ask.size_bytes(),
+            output_tokens=usage.get("output_tokens", 0),
+            cut_short=None if stop == "STOP" else early,
+        )
+
+
+def connect(settings: Settings) -> Brain | None:
+    """The model that there is a key for, or none."""
+    if settings.anthropic_api_key:
+        return ClaudeBrain(settings, base_url=settings.anthropic_base_url)
+    return GeminiBrain(settings) if settings.gemini_api_key else None
+
+
+def with_key(settings: Settings, key: str) -> Settings:
+    """Anthropic's keys say so themselves; every other key is taken for a Gemini key."""
+    mine = key.startswith("sk-ant-")
+    return settings.model_copy(
+        update={
+            "anthropic_api_key": SecretStr(key) if mine else None,
+            "gemini_api_key": None if mine else SecretStr(key),
+        }
+    )
+
+
+KeyProblem = Literal["key_refused", "key_without_model", "provider_unreachable"]
+
+
+async def check_key(settings: Settings) -> KeyProblem | None:
+    """Asks the provider about the two models. That costs nothing."""
+    if settings.anthropic_api_key:
+        url = f"{settings.anthropic_base_url}/v1/models/"
+        models = (settings.ai_agent_model, settings.ai_router_model)
+        key = settings.anthropic_api_key.get_secret_value()
+        headers = {"x-api-key": key, "anthropic-version": "2023-06-01"}
+    elif settings.gemini_api_key:
+        url = f"{settings.gemini_base_url}/v1beta/models/"
+        models = (settings.gemini_agent_model, settings.gemini_router_model)
+        headers = {"x-goog-api-key": settings.gemini_api_key.get_secret_value()}
+    else:
+        return "key_refused"
+    try:
+        async with httpx.AsyncClient(timeout=4, headers=headers) as client:
+            for model in models:
+                status = (await client.get(url + model)).status_code
+                if status == 404:
+                    return "key_without_model"
+                if status >= 500:
+                    return "provider_unreachable"
+                if status not in (200, 429):  # 429: a good key that is busy
+                    return "key_refused"
+    except httpx.HTTPError:
+        return "provider_unreachable"
+    return None

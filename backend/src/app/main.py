@@ -14,7 +14,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.ai import embed
 from app.ai.guard import Guard
 from app.ai.memory import Memory
-from app.ai.model import Brain, ClaudeBrain
+from app.ai.model import Brain, connect
 from app.ai.runner import Runner
 from app.config import Settings, get_settings
 from app.db import Database
@@ -45,8 +45,7 @@ log = logging.getLogger("app")
 def create_app(settings: Settings | None = None, brain: Brain | None = None) -> FastAPI:
     """`brain` is for tests. Without it the real one is used if there is a key, or none."""
     settings = settings or get_settings()
-    if brain is None and settings.anthropic_api_key:
-        brain = ClaudeBrain(settings)
+    brain = brain or connect(demo.saved_key(settings) or settings)
     configure_logging()
 
     @asynccontextmanager
@@ -63,7 +62,11 @@ def create_app(settings: Settings | None = None, brain: Brain | None = None) -> 
             guard = Guard(brain, db, settings)
             app.state.guard = guard
             # Only the assistant searches by meaning, so without it the model is not loaded.
-            embedder = embed.load(settings.search_model_dir) if guard.configured else None
+            embedder = (
+                embed.load(settings.search_model_dir)
+                if guard.configured or settings.demo_mode  # there a key can still come
+                else None
+            )
             runner = Runner(db, memory, guard, embedder, settings)
             app.state.runner = runner
             runner.start()
