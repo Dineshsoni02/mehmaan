@@ -1,4 +1,5 @@
 import { useId } from "react";
+import { photoOf } from "@/lib/photos";
 
 /**
  * Dish pictures, drawn from a short code stored with the dish: "kind:base:accent".
@@ -257,16 +258,36 @@ export function DishArt({
   name,
   className = "",
   steam = false,
+  sizes = "8rem",
 }: {
   art: string;
   name: string;
   className?: string;
   /** For one big picture, not for a whole list of them. */
   steam?: boolean;
+  /** How wide it is on the screen, so that the browser picks the right photo. */
+  sizes?: string;
 }) {
   const id = useId();
   const [light, shade] = [`${id}light`, `${id}shade`];
+  const photo = photoOf(name);
   const [kind = "sweet", base = "#c98a3a", accent = "#f5d9a0"] = art ? art.split(":") : [];
+  if (photo)
+    return (
+      <span aria-hidden="true" data-dish="" className={`relative block overflow-hidden bg-sunken ${className}`}>
+        {/* Already small and in two sizes, so there is nothing for next/image to do. */}
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={`/dishes/${photo.file}-720.webp`}
+          srcSet={`/dishes/${photo.file}-320.webp 320w, /dishes/${photo.file}-720.webp 720w`}
+          sizes={sizes}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          className="absolute inset-0 size-full object-cover transition-[scale] duration-500 ease-out group-hover:scale-106"
+        />
+      </span>
+    );
   return (
     <span
       aria-hidden="true"

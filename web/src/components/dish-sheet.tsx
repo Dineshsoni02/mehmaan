@@ -3,15 +3,17 @@
 import { useId, type ReactNode } from "react";
 import { useLang } from "@/lib/i18n";
 import { rupees } from "@/lib/money";
+import { photoOf } from "@/lib/photos";
 import type { Item, OptionGroup } from "@/lib/schemas";
 import { DishArt } from "./dish-art";
 import { Allergens, DietMark, SpiceMark } from "./dish-marks";
 
 export function DishDetails({ item, children }: { item: Item; children?: ReactNode }) {
   const { t, lang } = useLang();
+  const photo = photoOf(item.name_en);
   return (
     <div className="flex flex-col gap-4">
-      <DishArt art={item.art} name={item.name_en} className="h-52 rounded-lg p-3" steam />
+      <DishArt art={item.art} name={item.name_en} className="h-52 rounded-lg p-3" steam sizes="(min-width: 32rem) 30rem, 100vw" />
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <span className="display tnum text-xl">{rupees(item.price_paise)}</span>
         <span className="inline-flex items-center gap-1.5 text-sm">
@@ -24,6 +26,18 @@ export function DishDetails({ item, children }: { item: Item; children?: ReactNo
       <p>{(lang === "hi" ? item.description_hi : item.description_en) || item.description_en}</p>
       {children}
       <Allergens item={item} />
+      {photo && (
+        <p className="text-xs text-muted">
+          {t.photoBy}{" "}
+          <a href={photo.source} target="_blank" rel="noreferrer" className="underline">
+            {photo.by}
+          </a>
+          ,{" "}
+          <a href={photo.licenceUrl} target="_blank" rel="noreferrer" className="underline">
+            {photo.licence}
+          </a>
+        </p>
+      )}
     </div>
   );
 }

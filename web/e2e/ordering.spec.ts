@@ -166,6 +166,19 @@ test("a dish that runs out after it was added is named, and the rest can still b
   await expect(phone.getByRole("article", { name: "Order 1" })).toContainText("Masala chai");
 });
 
+test("dishes show their photo with its credit, and the rest a drawing", async ({ browser, restaurant }) => {
+  const phone = await device(browser, PHONE);
+  await scan(phone, restaurant, "4");
+  const samosa = phone.getByRole("listitem").filter({ has: phone.getByRole("heading", { name: /Samosa/ }) });
+  await expect
+    .poll(() => samosa.locator("[data-dish] img").evaluate((img: HTMLImageElement) => img.naturalWidth))
+    .toBeGreaterThan(0);
+  const papad = phone.getByRole("listitem").filter({ has: phone.getByRole("heading", { name: "Masala papad" }) });
+  await expect(papad.locator("[data-dish] svg").first()).toBeVisible();
+  await samosa.getByRole("heading").getByRole("button").click();
+  await expect(phone.getByRole("dialog").getByRole("link", { name: /^CC BY/ })).toBeVisible();
+});
+
 test("nobody answers: the diner is told to call staff", async ({ browser }) => {
   const restaurant = await createRestaurant({ accept_timeout_s: 4 });
   const phone = await device(browser, PHONE);

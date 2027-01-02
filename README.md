@@ -11,7 +11,8 @@ The restaurant "Imli Lantern", its menu and its guests are made up.
 ## What it is not, yet
 
 - **Never used in a real restaurant**, and not online anywhere.
-- **The AI assistant was never tried with a real model.** All its tests use a scripted stand-in, so its quality is NOT MEASURED (`docs/EVALS.md`). Without an API key it is off, and everything else works.
+- **The AI assistant had only a few real questions.** It answered them on Gemini, but all its tests use a scripted stand-in, so its quality is NOT MEASURED (`docs/EVALS.md`). Without an API key it is off, and everything else works.
+- The dish photos are examples from Wikimedia Commons (`docs/PHOTOS.md`). Staff cannot upload their own yet.
 - No payments, and the app sends no messages. So online bookings are off until the owner turns them on: guests must look at their booking page for the answer.
 - The Hindi texts were written by AI and need a native reader. The app was not tried on real phones or in Safari.
 - There is no screen for adding a restaurant; only the demo data creates one.
@@ -103,4 +104,4 @@ A second copy on the same machine also needs its own `COMPOSE_PROJECT_NAME`.
 
 ## More
 
-`docs/ARCHITECTURE.md` how it fits together, `docs/DECISIONS.md` why, `docs/THREAT_MODEL.md`, `docs/PRIVACY.md`, `docs/RUNBOOK.md`, `docs/DEPLOY.md`, `docs/LOAD.md`, `docs/LICENSES.md`. To change the code: `CONTRIBUTING.md`.
+`docs/ARCHITECTURE.md` how it fits together, `docs/DECISIONS.md` why, `docs/THREAT_MODEL.md`, `docs/PRIVACY.md`, `docs/RUNBOOK.md`, `docs/DEPLOY.md`, `docs/LOAD.md`, `docs/LICENSES.md`, `docs/PHOTOS.md`. To change the code: `CONTRIBUTING.md`.

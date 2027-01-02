@@ -12,9 +12,9 @@ const link =
   "optical inline-flex min-h-14 items-center justify-center rounded-md px-5 text-center text-lg font-semibold transition-[scale,filter] duration-150 hover:brightness-95 active:scale-[0.97]";
 
 const DISHES = [
-  ["Dal makhani", "curry:#5b2c1a:#f3e0c0"],
+  ["Dal tadka", "curry:#d9a02e:#b3361f"],
   ["Paneer tikka", "skewer:#d9731f:#4f8a3c"],
-  ["Samosa", "fried:#c98a3a:#6f9b3c"],
+  ["Samosa (2 pieces)", "fried:#c98a3a:#6f9b3c"],
 ] as const;
 
 /** Only in the local demo: both sides of the restaurant, one tap away. */

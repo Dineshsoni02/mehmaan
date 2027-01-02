@@ -234,6 +234,7 @@ export function DishCard({
         <DishArt
           art={item.art}
           name={item.name_en}
+          sizes={outlined ? "7rem" : "(min-width: 48rem) 22rem, 7rem"}
           className={`h-24 rounded-md ${outlined ? "" : "md:h-40"} ${item.available ? "" : "opacity-60 grayscale"}`}
         />
         {item.available ? (
